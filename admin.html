@@ -363,11 +363,11 @@
     };
 
     let localRules = [
-      { rule_key: "streaming", label: "Recreational Video Streaming (Rule #104)", domains: ["tiktok.com", "netflix.com", "youtube.com"], is_blocked: true },
-      { rule_key: "gaming", label: "Gaming & Digital Distribution (Rule #108)", domains: ["steampowered.com", "roblox.com", "discord.com"], is_blocked: true },
-      { rule_key: "phishing", label: "Phishing & Malware Threat Feed (Rule #001)", domains: ["amtso.org"], is_blocked: true }
-    ];
-
+  { rule_key: "streaming", label: "Recreational Video Streaming (Rule #104)", domains: ["tiktok.com", "netflix.com", "youtube.com"], is_blocked: true },
+  { rule_key: "gaming", label: "Gaming & Digital Distribution (Rule #108)", domains: ["steampowered.com", "roblox.com", "discord.com"], is_blocked: true },
+  { rule_key: "phishing", label: "Phishing & Malware Threat Feed (Rule #001)", domains: ["amtso.org"], is_blocked: true },
+  { rule_key: "custom_nextdns", label: "Dynamic NextDNS Blocklist (Rule #201)", domains: ["instagram.com"], is_blocked: true }
+];
     let approvedDomainsSet = new Set(["puis.president.ac.id", "president.ac.id", "github.com", "scholar.google.com", "stackoverflow.com"]);
 
     function escapeHtml(str) {
