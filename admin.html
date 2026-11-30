@@ -630,7 +630,8 @@
       }
 
       currentTickets = activeRows;
-      renderTicketsTable();
+await syncRulesFromSupabase();
+renderTicketsTable();
     }
 
     function recordDurationChoice(id, val) { selectedDurations[id] = val; }
