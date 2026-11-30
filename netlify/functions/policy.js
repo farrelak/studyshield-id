@@ -1,8 +1,4 @@
 exports.handler = async (event) => {
-  if (event.httpMethod !== "POST") {
-    return { statusCode: 405, body: JSON.stringify({ ok: false, error: "Method Not Allowed" }) };
-  }
-
   const profileId = process.env.NEXTDNS_PROFILE_ID;
   const apiKey = process.env.NEXTDNS_API_KEY;
 
@@ -13,18 +9,57 @@ exports.handler = async (event) => {
     };
   }
 
+  const headers = {
+    "X-Api-Key": apiKey,
+    "Content-Type": "application/json"
+  };
+  const baseUrl = `https://api.nextdns.io/profiles/${profileId}`;
+
+  // 1. NEW: Fetch live Denylist & Allowlist from NextDNS (Two-Way Sync)
+  if (event.httpMethod === "GET") {
+    try {
+      const [denyRes, allowRes] = await Promise.all([
+        fetch(`${baseUrl}/denylist`, { method: "GET", headers }),
+        fetch(`${baseUrl}/allowlist`, { method: "GET", headers })
+      ]);
+
+      const denyJson = await denyRes.json();
+      const allowJson = await allowRes.json();
+
+      const denylist = (denyJson.data || [])
+        .filter((item) => item.active !== false)
+        .map((item) => item.id.toLowerCase().trim());
+
+      const allowlist = (allowJson.data || [])
+        .filter((item) => item.active !== false)
+        .map((item) => item.id.toLowerCase().trim());
+
+      return {
+        statusCode: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Access-Control-Allow-Origin": "*"
+        },
+        body: JSON.stringify({ ok: true, denylist, allowlist })
+      };
+    } catch (err) {
+      return {
+        statusCode: 500,
+        body: JSON.stringify({ ok: false, error: err.message })
+      };
+    }
+  }
+
+  // 2. EXISTING: Push Allow / Block updates to NextDNS
+  if (event.httpMethod !== "POST") {
+    return { statusCode: 405, body: JSON.stringify({ ok: false, error: "Method Not Allowed" }) };
+  }
+
   try {
     const { action, domains } = JSON.parse(event.body || "{}");
     const cleanList = (domains || [])
       .map((d) => d.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0].trim())
       .filter(Boolean);
-
-    const headers = {
-      "X-Api-Key": apiKey,
-      "Content-Type": "application/json"
-    };
-
-    const baseUrl = `https://api.nextdns.io/profiles/${profileId}`;
 
     for (const domain of cleanList) {
       if (action === "allow") {
