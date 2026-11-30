@@ -457,13 +457,54 @@
     }
 
     async function syncRulesFromSupabase() {
-      if (!supabaseClient) return;
-      const { data } = await supabaseClient.from("policy_rules").select("*");
-      if (data && data.length) {
-        localRules = data;
-        if (adminUnlocked) renderRulesTable();
+  if (supabaseClient) {
+    const { data } = await supabaseClient.from("policy_rules").select("*");
+    if (data && data.length) {
+      localRules = data;
+    }
+  }
+
+  // Pull live NextDNS Denylist and merge any newly added domains (e.g., detik.com)
+  try {
+    const res = await fetch("/.netlify/functions/policy");
+    const ndData = await res.json();
+    if (ndData.ok && Array.isArray(ndData.denylist)) {
+      const knownDomains = new Set(localRules.flatMap((r) => r.domains.map(cleanDomain)));
+      const newFromNextDns = ndData.denylist
+        .map(cleanDomain)
+        .filter((d) => d && !knownDomains.has(d) && !approvedDomainsSet.has(d));
+
+      if (newFromNextDns.length > 0) {
+        let customRule = localRules.find((r) => r.rule_key === "custom_nextdns");
+        if (!customRule) {
+          customRule = {
+            rule_key: "custom_nextdns",
+            label: "Dynamic NextDNS Blocklist (Rule #201)",
+            domains: [],
+            is_blocked: true
+          };
+          localRules.push(customRule);
+        }
+
+        customRule.domains = [...new Set([...customRule.domains, ...newFromNextDns])];
+
+        if (supabaseClient) {
+          await supabaseClient.from("policy_rules").upsert({
+            rule_key: customRule.rule_key,
+            label: customRule.label,
+            domains: customRule.domains,
+            is_blocked: customRule.is_blocked,
+            updated_at: new Date().toISOString()
+          });
+        }
       }
     }
+  } catch (err) {
+    console.warn("NextDNS live pull skipped:", err);
+  }
+
+  if (adminUnlocked) renderRulesTable();
+}
 
     async function callNextDnsBridge(action, domains) {
       try {
