@@ -355,7 +355,7 @@
       "tiktok.com": "streaming",
       "netflix.com": "streaming",
       "youtube.com": "streaming",
-      "instagram.com": "streaming",
+      "instagram.com": "custom_nextdns",
       "steampowered.com": "gaming",
       "roblox.com": "gaming",
       "discord.com": "gaming",
@@ -363,11 +363,12 @@
     };
 
     let localRules = [
-  { rule_key: "streaming", label: "Recreational Video Streaming (Rule #104)", domains: ["tiktok.com", "netflix.com", "youtube.com"], is_blocked: true },
-  { rule_key: "gaming", label: "Gaming & Digital Distribution (Rule #108)", domains: ["steampowered.com", "roblox.com", "discord.com"], is_blocked: true },
-  { rule_key: "phishing", label: "Phishing & Malware Threat Feed (Rule #001)", domains: ["amtso.org"], is_blocked: true },
-  { rule_key: "custom_nextdns", label: "Dynamic NextDNS Blocklist (Rule #201)", domains: ["instagram.com"], is_blocked: true }
-];
+      { rule_key: "streaming", label: "Recreational Video Streaming (Rule #104)", domains: ["tiktok.com", "netflix.com", "youtube.com"], is_blocked: true },
+      { rule_key: "gaming", label: "Gaming & Digital Distribution (Rule #108)", domains: ["steampowered.com", "roblox.com", "discord.com"], is_blocked: true },
+      { rule_key: "phishing", label: "Phishing & Malware Threat Feed (Rule #001)", domains: ["amtso.org"], is_blocked: true },
+      { rule_key: "custom_nextdns", label: "Dynamic NextDNS Blocklist (Rule #201)", domains: ["instagram.com"], is_blocked: true }
+    ];
+
     let approvedDomainsSet = new Set(["puis.president.ac.id", "president.ac.id", "github.com", "scholar.google.com", "stackoverflow.com"]);
 
     function escapeHtml(str) {
@@ -457,54 +458,73 @@
     }
 
     async function syncRulesFromSupabase() {
-  if (supabaseClient) {
-    const { data } = await supabaseClient.from("policy_rules").select("*");
-    if (data && data.length) {
-      localRules = data;
-    }
-  }
-
-  // Pull live NextDNS Denylist and merge any newly added domains (e.g., detik.com)
-  try {
-    const res = await fetch("/.netlify/functions/policy");
-    const ndData = await res.json();
-    if (ndData.ok && Array.isArray(ndData.denylist)) {
-      const knownDomains = new Set(localRules.flatMap((r) => r.domains.map(cleanDomain)));
-      const newFromNextDns = ndData.denylist
-        .map(cleanDomain)
-        .filter((d) => d && !knownDomains.has(d) && !approvedDomainsSet.has(d));
-
-      if (newFromNextDns.length > 0) {
-        let customRule = localRules.find((r) => r.rule_key === "custom_nextdns");
-        if (!customRule) {
-          customRule = {
-            rule_key: "custom_nextdns",
-            label: "Dynamic NextDNS Blocklist (Rule #201)",
-            domains: [],
-            is_blocked: true
-          };
-          localRules.push(customRule);
-        }
-
-        customRule.domains = [...new Set([...customRule.domains, ...newFromNextDns])];
-
-        if (supabaseClient) {
-          await supabaseClient.from("policy_rules").upsert({
-            rule_key: customRule.rule_key,
-            label: customRule.label,
-            domains: customRule.domains,
-            is_blocked: customRule.is_blocked,
-            updated_at: new Date().toISOString()
-          });
+      if (supabaseClient) {
+        const { data } = await supabaseClient.from("policy_rules").select("*");
+        if (data && data.length) {
+          localRules = data;
         }
       }
-    }
-  } catch (err) {
-    console.warn("NextDNS live pull skipped:", err);
-  }
 
-  if (adminUnlocked) renderRulesTable();
-}
+      try {
+        const res = await fetch("/.netlify/functions/policy");
+        const ndData = await res.json();
+        if (ndData.ok && Array.isArray(ndData.denylist)) {
+          const liveDenySet = new Set(ndData.denylist.map(cleanDomain).filter(Boolean));
+
+          let customRule = localRules.find((r) => r.rule_key === "custom_nextdns");
+          if (!customRule) {
+            customRule = {
+              rule_key: "custom_nextdns",
+              label: "Dynamic NextDNS Blocklist (Rule #201)",
+              domains: [],
+              is_blocked: true
+            };
+            localRules.push(customRule);
+          }
+
+          const beforeDomains = [...customRule.domains];
+
+          // 1. Remove domains from Rule #201 that were deleted in NextDNS
+          let syncedDomains = customRule.is_blocked
+            ? customRule.domains.map(cleanDomain).filter((d) => liveDenySet.has(d))
+            : customRule.domains.map(cleanDomain);
+
+          // 2. Add any new NextDNS domains not already covered by another rule
+          const otherRuleDomains = new Set(
+            localRules
+              .filter((r) => r.rule_key !== "custom_nextdns")
+              .flatMap((r) => r.domains.map(cleanDomain))
+          );
+
+          for (const d of liveDenySet) {
+            if (!otherRuleDomains.has(d) && !approvedDomainsSet.has(d) && !syncedDomains.includes(d)) {
+              syncedDomains.push(d);
+            }
+          }
+
+          customRule.domains = syncedDomains;
+
+          // 3. Update Supabase whenever domains were added OR removed
+          const changed =
+            beforeDomains.length !== syncedDomains.length ||
+            beforeDomains.some((d, idx) => d !== syncedDomains[idx]);
+
+          if (changed && supabaseClient) {
+            await supabaseClient.from("policy_rules").upsert({
+              rule_key: customRule.rule_key,
+              label: customRule.label,
+              domains: customRule.domains,
+              is_blocked: customRule.is_blocked,
+              updated_at: new Date().toISOString()
+            });
+          }
+        }
+      } catch (err) {
+        console.warn("NextDNS live pull skipped:", err);
+      }
+
+      if (adminUnlocked) renderRulesTable();
+    }
 
     async function callNextDnsBridge(action, domains) {
       try {
@@ -530,8 +550,8 @@
         statusEl.textContent = `Time expired for ${cleaned} — revoking & deleting...`;
         approvedDomainsSet.delete(cleaned);
 
-        const targetRuleKey = DOMAIN_RULE_MAP[cleaned] || "streaming";
-        const ruleObj = localRules.find((r) => r.rule_key === targetRuleKey);
+        const targetRuleKey = DOMAIN_RULE_MAP[cleaned] || "custom_nextdns";
+        const ruleObj = localRules.find((r) => r.rule_key === targetRuleKey) || localRules[0];
         if (ruleObj && !ruleObj.domains.includes(cleaned)) ruleObj.domains.push(cleaned);
 
         await callNextDnsBridge("block", [cleaned]);
@@ -630,8 +650,8 @@
       }
 
       currentTickets = activeRows;
-await syncRulesFromSupabase();
-renderTicketsTable();
+      await syncRulesFromSupabase();
+      renderTicketsTable();
     }
 
     function recordDurationChoice(id, val) { selectedDurations[id] = val; }
