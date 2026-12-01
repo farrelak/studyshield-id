@@ -1,10 +1,21 @@
 exports.handler = async (event) => {
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+  };
+
+  if (event.httpMethod === "OPTIONS") {
+    return { statusCode: 204, headers: corsHeaders, body: "" };
+  }
+
   const profileId = process.env.NEXTDNS_PROFILE_ID;
   const apiKey = process.env.NEXTDNS_API_KEY;
 
   if (!profileId || !apiKey) {
     return {
       statusCode: 500,
+      headers: corsHeaders,
       body: JSON.stringify({ ok: false, error: "Missing NEXTDNS_PROFILE_ID or NEXTDNS_API_KEY in Netlify env" })
     };
   }
@@ -13,9 +24,9 @@ exports.handler = async (event) => {
     "X-Api-Key": apiKey,
     "Content-Type": "application/json"
   };
+
   const baseUrl = `https://api.nextdns.io/profiles/${profileId}`;
 
-  // 1. NEW: Fetch live Denylist & Allowlist from NextDNS (Two-Way Sync)
   if (event.httpMethod === "GET") {
     try {
       const [denyRes, allowRes] = await Promise.all([
@@ -36,23 +47,24 @@ exports.handler = async (event) => {
 
       return {
         statusCode: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Access-Control-Allow-Origin": "*"
-        },
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
         body: JSON.stringify({ ok: true, denylist, allowlist })
       };
     } catch (err) {
       return {
         statusCode: 500,
+        headers: corsHeaders,
         body: JSON.stringify({ ok: false, error: err.message })
       };
     }
   }
 
-  // 2. EXISTING: Push Allow / Block updates to NextDNS
   if (event.httpMethod !== "POST") {
-    return { statusCode: 405, body: JSON.stringify({ ok: false, error: "Method Not Allowed" }) };
+    return {
+      statusCode: 405,
+      headers: corsHeaders,
+      body: JSON.stringify({ ok: false, error: "Method Not Allowed" })
+    };
   }
 
   try {
@@ -81,11 +93,13 @@ exports.handler = async (event) => {
 
     return {
       statusCode: 200,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
       body: JSON.stringify({ ok: true, action, domains: cleanList })
     };
   } catch (err) {
     return {
       statusCode: 500,
+      headers: corsHeaders,
       body: JSON.stringify({ ok: false, error: err.message })
     };
   }
