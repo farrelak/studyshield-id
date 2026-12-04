@@ -379,7 +379,7 @@
 
   <script>
     const CFG = window.STUDYSHIELD_CONFIG || {};
-    const ADMIN_PIN = CFG.ADMIN_PIN || "1234";
+    const ADMIN_PIN = String(CFG.ADMIN_PIN || "1234");
     let supabaseClient = null;
     let adminUnlocked = false;
     let pollTimer = null;
@@ -411,11 +411,11 @@
 
     function escapeHtml(str) {
       return String(str ?? "")
-        .replace(/&/g, "&")
-        .replace(/</g, "<")
-        .replace(/>/g, ">")
-        .replace(/"/g, """)
-        .replace(/'/g, "'");
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
 
     function initSupabase() {
@@ -480,7 +480,7 @@
 
     function unlockAdmin(e) {
       e.preventDefault();
-      const pin = document.getElementById("adminPinInput").value;
+      const pin = document.getElementById("adminPinInput").value.trim();
       if (pin === ADMIN_PIN) {
         adminUnlocked = true;
         document.getElementById("adminPinGate").classList.add("hidden");
