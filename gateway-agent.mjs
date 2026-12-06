@@ -1,0 +1,299 @@
+#!/usr/bin/env node
+import { execSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import dns from "node:dns/promises";
+
+const PF_CONF_PATH = "/tmp/studyshield_pf.conf";
+const POLL_INTERVAL_MS = 3000;
+const PORTAL_URL = "https://study-shield-is.netlify.app";
+
+const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
+const supabaseKey = process.env.SUPABASE_SERVICE_KEY || "";
+const isCheckMode = process.argv.includes("--check");
+
+if (!supabaseKey) {
+  console.error("ERROR: Missing SUPABASE_SERVICE_KEY environment variable.");
+  console.error("Run with: sudo SUPABASE_SERVICE_KEY='sb_secret_...' node gateway-agent.mjs --check");
+  process.exit(1);
+}
+
+const SB_HEADERS = {
+  apikey: supabaseKey,
+  Authorization: `Bearer ${supabaseKey}`,
+  "Content-Type": "application/json"
+};
+
+function detectHotspotInterface() {
+  const argIface = process.argv.slice(2).find((a) => !a.startsWith("-"));
+  if (argIface) return argIface;
+  const out = execSync("ifconfig", { encoding: "utf8" });
+  const blocks = out.split(/\n(?=[a-z0-9]+:)/i);
+  for (const block of blocks) {
+    const ifaceMatch = block.match(/^(bridge\d+):/i);
+    if (ifaceMatch && block.includes("status: active") && block.includes("inet ")) {
+      return ifaceMatch[1];
+    }
+  }
+  return "bridge100";
+}
+
+function getGatewayIp(iface) {
+  try {
+    const out = execSync(`ifconfig ${iface}`, { encoding: "utf8" });
+    const m = out.match(/inet\s+([\d.]+)/);
+    return m ? m[1] : "192.168.2.1";
+  } catch {
+    return "192.168.2.1";
+  }
+}
+
+const HOTSPOT_IFACE = detectHotspotInterface();
+const GATEWAY_IP = getGatewayIp(HOTSPOT_IFACE);
+
+function normalizeMac(mac) {
+  return String(mac || "")
+    .trim()
+    .split(":")
+    .map((part) => part.padStart(2, "0").toUpperCase())
+    .join(":");
+}
+
+function readHotspotClients(iface) {
+  const macToIp = new Map();
+  const ipToMac = new Map();
+  try {
+    const out = execSync("arp -an", { encoding: "utf8" });
+    for (const line of out.split("\n")) {
+      if (!line.includes(` on ${iface} `)) continue;
+      const match = line.match(/\(([\d.]+)\)\s+at\s+([0-9a-f:]+)/i);
+      if (match && match[2] !== "(incomplete)") {
+        const ip = match[1];
+        const mac = normalizeMac(match[2]);
+        if (ip !== GATEWAY_IP && !ip.endsWith(".255")) {
+          macToIp.set(mac, ip);
+          ipToMac.set(ip, mac);
+        }
+      }
+    }
+  } catch (e) {
+    console.error("[ARP Error]", e.message);
+  }
+  return { macToIp, ipToMac };
+}
+
+async function runCheck() {
+  console.log("=== StudyShield Gateway Diagnostic (--check) ===");
+  console.log(`Interface  : ${HOTSPOT_IFACE}`);
+  console.log(`Gateway IP : ${GATEWAY_IP}`);
+  console.log(`Supabase   : ${supabaseUrl}`);
+
+  const { macToIp } = readHotspotClients(HOTSPOT_IFACE);
+  console.log(`ARP Clients: ${macToIp.size}`);
+  for (const [mac, ip] of macToIp.entries()) {
+    console.log(`  - ${ip} -> ${mac}`);
+  }
+
+  try {
+    const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=id,student_id,mac_address,status`, {
+      headers: SB_HEADERS
+    });
+    if (!res.ok) {
+      console.error(`Supabase   : ERROR HTTP ${res.status} (${await res.text()})`);
+      process.exit(1);
+    }
+    const rows = await res.json();
+    console.log(`Supabase   : CONNECTED (${rows.length} registered devices in DB)`);
+  } catch (err) {
+    console.error(`Supabase   : CONNECTION FAILED (${err.message})`);
+    process.exit(1);
+  }
+  console.log("Status     : READY");
+  process.exit(0);
+}
+
+if (isCheckMode) {
+  await runCheck();
+}
+
+function startMacHelperServer() {
+  const server = http.createServer((req, res) => {
+    const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+    const { ipToMac } = readHotspotClients(HOTSPOT_IFACE);
+    const detectedMac = ipToMac.get(rawIp) || "Not found in ARP (turn off Private Wi-Fi Address)";
+
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>StudyShield Device Detector</title>
+<style>body{font-family:-apple-system,sans-serif;max-width:460px;margin:40px auto;padding:20px;background:#f3f4f6;}
+.box{background:#fff;border:1px solid #d1d5db;padding:22px;border-radius:4px;}
+code{display:block;font-size:18px;font-weight:700;background:#f9fafb;border:1px solid #e5e7eb;padding:10px;margin:12px 0;}
+a{display:inline-block;background:#0f294a;color:#fff;padding:10px 16px;text-decoration:none;border-radius:3px;font-weight:600;}</style>
+</head><body><div class="box">
+<h2>Your Dorm Wi-Fi Hardware Info</h2>
+<p>Local IP: <strong>${rawIp}</strong></p>
+<p>Detected MAC Address:</p>
+<code>${detectedMac}</code>
+<a href="${PORTAL_URL}" target="_blank">Open StudyShield Registration Portal</a>
+</div></body></html>`);
+  });
+
+  server.listen(8787, "0.0.0.0", () => {
+    console.log(`MAC Helper : http://${GATEWAY_IP}:8787/`);
+  });
+}
+
+async function resolveWalledGardenIps() {
+  const hosts = [
+    "study-shield-is.netlify.app",
+    new URL(supabaseUrl).hostname,
+    "cdn.jsdelivr.net"
+  ];
+  const ips = new Set();
+  for (const h of hosts) {
+    try {
+      const records = await dns.resolve4(h);
+      records.forEach((ip) => ips.add(ip));
+    } catch {}
+  }
+  return [...ips];
+}
+
+function readPfLabelBytes() {
+  const usageByIp = new Map();
+  try {
+    const out = execSync("pfctl -sl 2>/dev/null || true", { encoding: "utf8" });
+    for (const line of out.split("\n")) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 4) continue;
+      const m = parts[0].match(/^ss_(?:down|up)_([\d.]+)$/);
+      if (m) usageByIp.set(m[1], (usageByIp.get(m[1]) || 0) + (Number(parts[3]) || 0));
+    }
+  } catch {}
+  return usageByIp;
+}
+
+const lastSeenKernelBytes = new Map();
+
+async function syncGateway() {
+  const { macToIp } = readHotspotClients(HOTSPOT_IFACE);
+  const kernelBytesMap = readPfLabelBytes();
+
+  const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
+  const devices = await res.json();
+  if (!Array.isArray(devices)) return;
+
+  const approvedClients = [];
+
+  for (const dev of devices) {
+    const mac = normalizeMac(dev.mac_address);
+    const liveIp = macToIp.get(mac) || null;
+    let usedMb = Number(dev.used_mb || 0);
+    const quotaMb = Number(dev.quota_mb || 3072);
+    let isThrottled = Boolean(dev.is_throttled);
+    let needsPatch = false;
+    const patch = {};
+
+    if (liveIp && dev.last_ip !== liveIp) {
+      patch.last_ip = liveIp;
+      needsPatch = true;
+    }
+
+    if (liveIp && kernelBytesMap.has(liveIp)) {
+      const currentTotal = kernelBytesMap.get(liveIp);
+      const prevTotal = lastSeenKernelBytes.get(liveIp) || 0;
+      const deltaBytes = currentTotal >= prevTotal ? currentTotal - prevTotal : currentTotal;
+      lastSeenKernelBytes.set(liveIp, currentTotal);
+
+      if (deltaBytes > 0) {
+        usedMb = Number((usedMb + deltaBytes / (1024 * 1024)).toFixed(3));
+        patch.used_mb = usedMb;
+        needsPatch = true;
+      }
+    }
+
+    if (usedMb >= quotaMb && !isThrottled) {
+      isThrottled = true;
+      patch.is_throttled = true;
+      needsPatch = true;
+    } else if (usedMb < quotaMb && isThrottled) {
+      isThrottled = false;
+      patch.is_throttled = false;
+      needsPatch = true;
+    }
+
+    if (needsPatch) {
+      patch.updated_at = new Date().toISOString();
+      await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
+        method: "PATCH",
+        headers: SB_HEADERS,
+        body: JSON.stringify(patch)
+      });
+    }
+
+    if (dev.status === "approved" && liveIp) {
+      approvedClients.push({
+        mac,
+        ip: liveIp,
+        speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
+        usedMb,
+        quotaMb
+      });
+    }
+  }
+
+  const walledGardenIps = await resolveWalledGardenIps();
+  const pfLines = [
+    `set skip on lo0`,
+    `pass quick on ${HOTSPOT_IFACE} proto udp from any port 67:68 to any port 67:68`,
+    `pass quick on ${HOTSPOT_IFACE} proto { tcp udp } from any to any port 53`,
+    `pass quick on ${HOTSPOT_IFACE} proto tcp from any to ${GATEWAY_IP} port 8787`,
+    `pass quick on ${HOTSPOT_IFACE} proto tcp from ${GATEWAY_IP} port 8787 to any`
+  ];
+
+  for (const wgIp of walledGardenIps) {
+    pfLines.push(`pass quick on ${HOTSPOT_IFACE} from any to ${wgIp}`);
+    pfLines.push(`pass quick on ${HOTSPOT_IFACE} from ${wgIp} to any`);
+  }
+
+  approvedClients.forEach((client, idx) => {
+    const downPipe = 101 + idx;
+    const upPipe = 201 + idx;
+    const kbitRate = Math.max(128, Math.round(client.speedMbps * 1000));
+    execSync(`dnctl pipe ${downPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+    execSync(`dnctl pipe ${upPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+    pfLines.push(
+      `pass in quick on ${HOTSPOT_IFACE} from ${client.ip} to any pipe ${upPipe} label "ss_up_${client.ip}"`,
+      `pass out quick on ${HOTSPOT_IFACE} from any to ${client.ip} pipe ${downPipe} label "ss_down_${client.ip}"`
+    );
+  });
+
+  pfLines.push(`block drop in quick on ${HOTSPOT_IFACE} from any to any`);
+
+  fs.writeFileSync(PF_CONF_PATH, pfLines.join("\n") + "\n", "utf8");
+  execSync("pfctl -e 2>/dev/null || true");
+  execSync(`pfctl -R ${PF_CONF_PATH} 2>/dev/null`);
+
+  const summary = approvedClients.length
+    ? approvedClients.map((c) => `${c.ip} (${c.mac}) -> ${c.speedMbps} Mbps [${c.usedMb.toFixed(1)}/${c.quotaMb} MB]`).join(" | ")
+    : "No approved clients online (Walled Garden active)";
+  console.log(`[${new Date().toLocaleTimeString()}] [${HOTSPOT_IFACE}] ARP: ${macToIp.size} | ${summary}`);
+}
+
+function cleanup() {
+  try {
+    execSync("dnctl -q flush 2>/dev/null || true");
+    execSync("pfctl -R /etc/pf.conf 2>/dev/null || true");
+    if (fs.existsSync(PF_CONF_PATH)) fs.unlinkSync(PF_CONF_PATH);
+  } catch {}
+  process.exit(0);
+}
+
+process.on("SIGINT", cleanup);
+process.on("SIGTERM", cleanup);
+
+console.log("=== StudyShield Real-Time Gateway Agent ===");
+startMacHelperServer();
+setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
+syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
