@@ -3,6 +3,13 @@ import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import dns from "node:dns/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const { handler: policyHandler } = require("./netlify/functions/policy.js");
 
 const PF_ANCHOR_NAME = "studyshield";
 const MAIN_PF_CONF_PATH = "/tmp/studyshield_main_pf.conf";
@@ -14,8 +21,9 @@ const PORTAL_URL = "https://study-shield-is.netlify.app";
 const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
 const supabaseKey = process.env.SUPABASE_SERVICE_KEY || "";
 const isCheckMode = process.argv.includes("--check");
+const isServeOnly = process.argv.includes("--serve-only");
 
-if (!supabaseKey) {
+if (!isServeOnly && !supabaseKey) {
   console.error("ERROR: Missing SUPABASE_SERVICE_KEY environment variable.");
   console.error("Run with: sudo SUPABASE_SERVICE_KEY='sb_secret_...' node gateway-agent.mjs --check");
   process.exit(1);
@@ -139,31 +147,131 @@ function ensurePfAnchorInstalled() {
   }
 }
 
-function startMacHelperServer() {
-  const server = http.createServer((req, res) => {
-    const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
-    const { ipToMac } = readHotspotClients(HOTSPOT_IFACE);
-    const detectedMac = ipToMac.get(rawIp) || "Not found in ARP (turn off Private Wi-Fi Address)";
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
 
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(`<!DOCTYPE html>
+function serveLocalFile(res, filename, contentType) {
+  const filePath = path.join(__dirname, filename);
+  const content = fs.readFileSync(filePath, "utf8");
+  res.writeHead(200, { "Content-Type": contentType });
+  res.end(content);
+}
+
+function startLocalPortalServer() {
+  const server = http.createServer(async (req, res) => {
+    try {
+      const reqUrl = new URL(req.url || "/", `http://${req.headers.host || `${GATEWAY_IP}:8787`}`);
+      const pathname = reqUrl.pathname;
+
+      if (pathname === "/portal/") {
+        res.writeHead(302, { Location: "/portal" + reqUrl.search });
+        res.end();
+        return;
+      }
+      if (pathname === "/admin/") {
+        res.writeHead(302, { Location: "/admin" + reqUrl.search });
+        res.end();
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/") {
+        const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+        const { ipToMac } = readHotspotClients(HOTSPOT_IFACE);
+        const detectedMac = ipToMac.get(rawIp) || "Not found in ARP (turn off Private Wi-Fi Address)";
+
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        res.end(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>StudyShield Device Detector</title>
 <style>body{font-family:-apple-system,sans-serif;max-width:460px;margin:40px auto;padding:20px;background:#f3f4f6;}
 .box{background:#fff;border:1px solid #d1d5db;padding:22px;border-radius:4px;}
 code{display:block;font-size:18px;font-weight:700;background:#f9fafb;border:1px solid #e5e7eb;padding:10px;margin:12px 0;}
-a{display:inline-block;background:#0f294a;color:#fff;padding:10px 16px;text-decoration:none;border-radius:3px;font-weight:600;}</style>
+a{display:inline-block;background:#0f294a;color:#fff;padding:10px 16px;text-decoration:none;border-radius:3px;font-weight:600;margin-top:6px;margin-right:8px;}
+a.sec{background:#4b5563;}</style>
 </head><body><div class="box">
 <h2>Your Dorm Wi-Fi Hardware Info</h2>
 <p>Local IP: <strong>${rawIp}</strong></p>
 <p>Detected MAC Address:</p>
 <code>${detectedMac}</code>
-<a href="${PORTAL_URL}" target="_blank">Open StudyShield Registration Portal</a>
+<a href="/portal">Open StudyShield Registration Portal</a>
+<a href="/admin" class="sec">Admin Console</a>
 </div></body></html>`);
+        return;
+      }
+
+      if (req.method === "GET" && (pathname === "/portal" || pathname === "/index.html")) {
+        serveLocalFile(res, "index.html", "text/html; charset=utf-8");
+        return;
+      }
+
+      if (req.method === "GET" && (pathname === "/admin" || pathname === "/admin.html")) {
+        serveLocalFile(res, "admin.html", "text/html; charset=utf-8");
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/config.js") {
+        serveLocalFile(res, "config.js", "application/javascript; charset=utf-8");
+        return;
+      }
+
+      if (pathname === "/.netlify/functions/policy" || pathname === "/api/policy") {
+        const body = await readRequestBody(req);
+        if (process.env.NEXTDNS_API_KEY) {
+          process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || "7c8b39";
+          const result = await policyHandler({
+            httpMethod: req.method,
+            headers: req.headers,
+            body
+          });
+          res.writeHead(result.statusCode || 200, result.headers || { "Content-Type": "application/json" });
+          res.end(result.body || "");
+          return;
+        }
+
+        const proxyHeaders = {};
+        if (req.headers.authorization) proxyHeaders.Authorization = req.headers.authorization;
+        if (req.headers["content-type"]) proxyHeaders["Content-Type"] = req.headers["content-type"];
+        const upstream = await fetch(`${PORTAL_URL}/.netlify/functions/policy`, {
+          method: req.method,
+          headers: proxyHeaders,
+          body: req.method !== "GET" && req.method !== "HEAD" ? body : undefined
+        });
+        const text = await upstream.text();
+        res.writeHead(upstream.status, {
+          "Content-Type": upstream.headers.get("content-type") || "application/json",
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
+        });
+        res.end(text);
+        return;
+      }
+
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Not Found");
+    } catch (err) {
+      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+      res.end(JSON.stringify({ ok: false, error: err.message }));
+    }
   });
 
   server.listen(8787, "0.0.0.0", () => {
     console.log(`MAC Helper : http://${GATEWAY_IP}:8787/`);
+    console.log(`Portal     : http://${GATEWAY_IP}:8787/portal`);
+    console.log(`Admin      : http://localhost:8787/admin`);
+    console.log(
+      `Policy API : ${
+        process.env.NEXTDNS_API_KEY
+          ? "Local patched netlify/functions/policy.js"
+          : `Proxied to ${PORTAL_URL}/.netlify/functions/policy`
+      }`
+    );
   });
 }
 
@@ -431,9 +539,14 @@ function cleanup() {
 process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 
-console.log("=== StudyShield Real-Time Gateway Agent ===");
-ensurePfAnchorInstalled();
-startMacHelperServer();
-startTetherWatcher();
-setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
-syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
+if (isServeOnly) {
+  console.log("=== StudyShield Local Portal Server (--serve-only) ===");
+  startLocalPortalServer();
+} else {
+  console.log("=== StudyShield Real-Time Gateway Agent ===");
+  ensurePfAnchorInstalled();
+  startLocalPortalServer();
+  startTetherWatcher();
+  setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
+  syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
+}
