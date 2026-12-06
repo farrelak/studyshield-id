@@ -16,7 +16,7 @@ const MAIN_PF_CONF_PATH = "/tmp/studyshield_main_pf.conf";
 const ANCHOR_PF_CONF_PATH = "/tmp/studyshield_anchor_pf.conf";
 const POLL_INTERVAL_MS = 3000;
 const WALLED_GARDEN_TTL_MS = 60000;
-const PORTAL_URL = "https://study-shield-is.netlify.app";
+const PORTAL_URL = "https://studyshield-id.netlify.app";
 
 const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
 const supabaseKey = process.env.SUPABASE_SERVICE_KEY || "";
@@ -199,8 +199,8 @@ a.sec{background:#4b5563;}</style>
 <p>Local IP: <strong>${rawIp}</strong></p>
 <p>Detected MAC Address:</p>
 <code>${detectedMac}</code>
-<a href="/portal">Open StudyShield Registration Portal</a>
-<a href="/admin" class="sec">Admin Console</a>
+<a href="${PORTAL_URL}" target="_blank">Open StudyShield Portal (HTTPS)</a>
+<a href="/portal" class="sec">Local Fallback</a>
 </div></body></html>`);
         return;
       }
@@ -336,7 +336,7 @@ async function resolveWalledGardenIps() {
   }
 
   const hosts = [
-    "study-shield-is.netlify.app",
+    new URL(PORTAL_URL).hostname,
     new URL(supabaseUrl).hostname,
     "cdn.jsdelivr.net"
   ];
