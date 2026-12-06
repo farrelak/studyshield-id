@@ -384,7 +384,7 @@ async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
       .sort();
     const key = [...new Set(activeDomains)].join(",");
     if (lastApprovedDomainsKey !== null && key !== lastApprovedDomainsKey) {
-      execSync("dscacheutil -flushcache 2>/dev/null || true; killall -HUP mDNSResponder 2>/dev/null || true", { stdio: "ignore" });
+      execSync("dscacheutil -flushcache 2>/dev/null || true; killall -HUP mDNSResponder 2>/dev/null || true; killall mDNSResponder 2>/dev/null || true", { stdio: "ignore" });
       console.log(`[DNS Flush] Active unblocks changed -> flushed macOS DNS cache (${key || "none"})`);
     }
     lastApprovedDomainsKey = key;
