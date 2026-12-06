@@ -211,11 +211,12 @@
       </div>
       <div class="panel-body">
         <p style="font-size: 13px; color: var(--muted); margin-bottom: 12px;">
-          Enter the Administrator PIN to manage MAC access, bandwidth shaping, and NextDNS exceptions. (Demo PIN: <span class="mono">1234</span>)
+          Sign in with your Network Operations account to manage MAC access, bandwidth shaping, and NextDNS exceptions.
         </p>
-        <form onsubmit="unlockAdmin(event)" style="display: flex; gap: 8px;">
-          <input type="password" id="adminPinInput" placeholder="Enter Admin PIN" required />
-          <button type="submit" class="btn btn-primary">Authenticate</button>
+        <form onsubmit="unlockAdmin(event)" style="display: flex; flex-direction: column; gap: 8px;">
+          <input type="text" id="adminEmailInput" placeholder="Admin email" autocomplete="username" required />
+          <input type="password" id="adminPinInput" placeholder="Password" autocomplete="current-password" required />
+          <button type="submit" class="btn btn-primary">Sign in</button>
         </form>
         <div id="pinError" class="mono" style="color: var(--red); font-size: 12px; margin-top: 8px;"></div>
       </div>
@@ -379,7 +380,6 @@
 
   <script>
     const CFG = window.STUDYSHIELD_CONFIG || {};
-    const ADMIN_PIN = String(CFG.ADMIN_PIN || "1234");
     let supabaseClient = null;
     let adminUnlocked = false;
     let pollTimer = null;
@@ -419,8 +419,8 @@
     }
 
     function initSupabase() {
-      const savedUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "";
-      const savedKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "";
+      const savedUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "https://nkedivdkhlbpscihnlcy.supabase.co";
+      const savedKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "sb_publishable_5FXIrWbSGcFmr-pTjBlDtA__4knQu4x";
 
       document.getElementById("cfgSupabaseUrl").value = savedUrl;
       document.getElementById("cfgSupabaseKey").value = savedKey;
@@ -478,21 +478,32 @@
       return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
     }
 
-    function unlockAdmin(e) {
-      e.preventDefault();
-      const pin = document.getElementById("adminPinInput").value.trim();
-      if (pin === ADMIN_PIN) {
-        adminUnlocked = true;
-        document.getElementById("adminPinGate").classList.add("hidden");
-        document.getElementById("adminWorkspace").classList.remove("hidden");
-        loadAllData();
-        renderRulesTable();
+    function enterWorkspace() {
+      adminUnlocked = true;
+      document.getElementById("adminPinGate").classList.add("hidden");
+      document.getElementById("adminWorkspace").classList.remove("hidden");
+      loadAllData();
+      renderRulesTable();
+      if (!pollTimer) pollTimer = setInterval(() => { if (adminUnlocked) loadAllData(); }, 3000);
+      if (!countdownTimer) countdownTimer = setInterval(() => { if (adminUnlocked) tickTimedPermissions(); }, 1000);
+    }
 
-        if (!pollTimer) pollTimer = setInterval(() => { if (adminUnlocked) loadAllData(); }, 3000);
-        if (!countdownTimer) countdownTimer = setInterval(() => { if (adminUnlocked) tickTimedPermissions(); }, 1000);
-      } else {
-        document.getElementById("pinError").textContent = "Invalid Administrator PIN.";
-      }
+    async function unlockAdmin(e) {
+      e.preventDefault();
+      const err = document.getElementById("pinError");
+      err.textContent = "";
+      if (!supabaseClient) { err.textContent = "Supabase is not connected."; return; }
+      const email = document.getElementById("adminEmailInput").value.trim();
+      const password = document.getElementById("adminPinInput").value;
+      const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+      if (error) { err.textContent = "Sign-in failed: " + error.message; return; }
+      enterWorkspace();
+    }
+
+    async function restoreSession() {
+      if (!supabaseClient) return;
+      const { data } = await supabaseClient.auth.getSession();
+      if (data && data.session) enterWorkspace();
     }
 
     async function loadAllData() {
@@ -546,9 +557,10 @@
 
     async function callNextDnsBridge(action, domains) {
       try {
+        const sess = supabaseClient ? (await supabaseClient.auth.getSession()).data.session : null;
         const res = await fetch("/.netlify/functions/policy", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + (sess ? sess.access_token : "") },
           body: JSON.stringify({ action, domains })
         });
         return await res.json();
@@ -781,6 +793,7 @@
           if (d.status === "approved" && overQuota) statusBadge = `<span class="tag tag-blocked">THROTTLED (0.5M)</span>`;
           else if (d.status === "approved") statusBadge = `<span class="tag tag-allowed">APPROVED</span>`;
           else if (d.status === "blocked") statusBadge = `<span class="tag tag-blocked">BLOCKED</span>`;
+          if (d.tether_suspected) statusBadge += `<br/><span class="tag tag-pending" title="Packets from this IP show a decremented TTL, so another device is probably tethered behind it">TETHER SUSPECTED</span>`;
 
           const speedOpts = [
             { val: 1, label: "1 Mbps (Strict)" },
@@ -812,6 +825,10 @@
               <td>${statusBadge}</td>
               <td>
                 <select class="duration-select" onchange="updateDeviceQos('${safeId}', 'speed', this.value)">${speedOpts}</select>
+                <select class="duration-select" style="margin-top:4px;" title="What to do when a device is tethered behind this one" onchange="updateDeviceQos('${safeId}', 'tether', this.value)">
+                  <option value="allow" ${d.tether_policy !== "block" ? "selected" : ""}>Tethering: allow (shared cap)</option>
+                  <option value="block" ${d.tether_policy === "block" ? "selected" : ""}>Tethering: block device</option>
+                </select>
               </td>
               <td style="min-width: 170px;">
                 <select class="duration-select" style="margin-bottom:4px;" onchange="updateDeviceQos('${safeId}', 'quota', this.value)">${quotaOpts}</select>
@@ -847,6 +864,7 @@
       const val = parseFloat(rawVal);
       const patch = { updated_at: new Date().toISOString() };
       if (field === "speed") patch.speed_limit_mbps = val;
+      if (field === "tether") patch.tether_policy = rawVal;
       if (field === "quota") {
         patch.quota_mb = val;
         patch.is_throttled = false;
@@ -987,6 +1005,9 @@
     }
 
     initSupabase();
+    restoreSession();
   </script>
 </body>
 </html>
+
+
