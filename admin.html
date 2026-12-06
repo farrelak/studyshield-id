@@ -188,6 +188,7 @@
       </div>
       <div class="status-strip">
         <span id="dbStatusBadge" class="sys-badge warn">DB: LOCAL DEMO MODE</span>
+        <span id="gatewayStatusBadge" class="sys-badge warn">GATEWAY: STANDBY</span>
         <span class="sys-badge ok">STUDY HOURS: 19:00–23:00 WIB</span>
       </div>
     </div>
@@ -233,7 +234,7 @@
           </span>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
             <span id="apiSyncStatus" class="mono" style="font-size: 11px; color: var(--muted);">Polling every 3s</span>
-            <button class="btn btn-outline" onclick="loadAllData()">Refresh</button>
+            <button class="btn btn-outline" onclick="refreshAllData()">Refresh</button>
             <button class="btn btn-reject" onclick="purgeAllTickets()">Reset Queue</button>
           </div>
         </div>
@@ -512,6 +513,10 @@
       await Promise.all([loadTickets(), loadDevices()]);
     }
 
+    async function refreshAllData() {
+      await Promise.all([loadAllData(), syncRulesFromSupabase()]);
+    }
+
     async function syncRulesFromSupabase() {
       if (supabaseClient) {
         const { data } = await supabaseClient.from("policy_rules").select("*");
@@ -584,7 +589,11 @@
         const targetRuleKey = DOMAIN_RULE_MAP[cleaned] || "custom_nextdns";
         const ruleObj = localRules.find((r) => r.rule_key === targetRuleKey) || localRules[0];
         if (ruleObj && !ruleObj.domains.includes(cleaned)) ruleObj.domains.push(cleaned);
-        await callNextDnsBridge("block", [cleaned]);
+        const bridgeRes = await callNextDnsBridge("block", [cleaned]);
+        if (!bridgeRes || !bridgeRes.ok) {
+          const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+          statusEl.textContent = `NextDNS revoke error: ${errMsg}`;
+        }
         renderRulesTable();
       }
 
@@ -664,7 +673,6 @@
       }
 
       currentTickets = activeRows;
-      await syncRulesFromSupabase();
       renderTicketsTable();
     }
 
@@ -745,42 +753,49 @@
     }
 
     async function handleTicketDecision(id, domain, decision) {
-      const durSelect = document.getElementById(`dur-${id}`);
-      const durationMinutes = durSelect ? parseFloat(durSelect.value) : 0.25;
-      const ttlMs = decision === "approved" ? durationMinutes * 60 * 1000 : 15 * 1000;
-      const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
+      if (processingIds.has(id)) return;
+      processingIds.add(id);
+      try {
+        const durSelect = document.getElementById(`dur-${id}`);
+        const durationMinutes = durSelect ? parseFloat(durSelect.value) : 0.25;
+        const ttlMs = decision === "approved" ? durationMinutes * 60 * 1000 : 15 * 1000;
+        const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
 
-      if (decision === "approved") {
-        const cleaned = cleanDomain(domain);
-        approvedDomainsSet.add(cleaned);
-        localRules.forEach((r) => { r.domains = r.domains.filter((d) => d !== cleaned); });
-        const bridgeRes = await callNextDnsBridge("allow", [cleaned]);
-        const statusEl = document.getElementById("apiSyncStatus");
-        if (bridgeRes && bridgeRes.ok) {
-          statusEl.textContent = `NextDNS allow synced for ${cleaned}`;
-        } else {
-          const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
-          statusEl.textContent = `NextDNS sync error: ${errMsg}`;
-          alert(`NextDNS sync failed: ${errMsg}`);
+        if (decision === "approved") {
+          const cleaned = cleanDomain(domain);
+          approvedDomainsSet.add(cleaned);
+          localRules.forEach((r) => { r.domains = r.domains.filter((d) => d !== cleaned); });
+          const statusEl = document.getElementById("apiSyncStatus");
+          statusEl.textContent = `Syncing ${cleaned} with NextDNS...`;
+          const bridgeRes = await callNextDnsBridge("allow", [cleaned]);
+          if (bridgeRes && bridgeRes.ok) {
+            statusEl.textContent = `NextDNS allow synced for ${cleaned}`;
+          } else {
+            const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+            statusEl.textContent = `NextDNS sync error: ${errMsg}`;
+            alert(`NextDNS sync failed: ${errMsg}`);
+          }
         }
-      }
 
-      if (supabaseClient) {
-        await supabaseClient
-          .from("unblock_requests")
-          .update({
-            status: decision,
-            duration_minutes: decision === "approved" ? Math.ceil(durationMinutes) : 0,
-            expires_at: expiresAtIso,
-            reviewed_by: "Admin-01",
-            updated_at: new Date().toISOString()
-          })
-          .eq("id", id);
-      }
+        if (supabaseClient) {
+          await supabaseClient
+            .from("unblock_requests")
+            .update({
+              status: decision,
+              duration_minutes: decision === "approved" ? Math.ceil(durationMinutes) : 0,
+              expires_at: expiresAtIso,
+              reviewed_by: "Admin-01",
+              updated_at: new Date().toISOString()
+            })
+            .eq("id", id);
+        }
 
-      lastTicketsSnapshot = "";
-      loadTickets();
-      renderRulesTable();
+        lastTicketsSnapshot = "";
+        loadTickets();
+        renderRulesTable();
+      } finally {
+        processingIds.delete(id);
+      }
     }
 
     // --- PANEL 2: MAC ADDRESS REGISTRATION & TRAFFIC ENGINEERING ---
@@ -797,8 +812,26 @@
       }
     }
 
+    function isDeviceOnline(d) {
+      return Boolean(d.last_ip && d.last_seen && Date.now() - new Date(d.last_seen).getTime() < 20000);
+    }
+
+    function updateGatewayBadge() {
+      const gwBadge = document.getElementById("gatewayStatusBadge");
+      if (!gwBadge) return;
+      const liveAny = currentDevices.some(isDeviceOnline);
+      if (liveAny) {
+        gwBadge.textContent = "GATEWAY: LIVE ENFORCING";
+        gwBadge.className = "sys-badge ok";
+      } else {
+        gwBadge.textContent = "GATEWAY: STANDBY";
+        gwBadge.className = "sys-badge warn";
+      }
+    }
+
     function renderDevicesTable(force = false) {
       document.getElementById("deviceCountBadge").textContent = `${currentDevices.length} DEVICES`;
+      updateGatewayBadge();
       const tbody = document.getElementById("devicesTableBody");
       const activeEl = document.activeElement;
       if (!force && activeEl && activeEl.tagName === "SELECT" && tbody.contains(activeEl)) {
@@ -810,6 +843,7 @@
           d.id,
           d.status,
           d.last_ip,
+          isDeviceOnline(d),
           d.speed_limit_mbps,
           d.quota_mb,
           d.used_mb,
@@ -835,6 +869,8 @@
           const quota = Number(d.quota_mb || 3072);
           const pct = Math.min(100, Math.round((used / quota) * 100));
           const overQuota = d.is_throttled || used >= quota;
+          const online = isDeviceOnline(d);
+          const liveSpeedLabel = overQuota ? "0.5 Mbps THROTTLED" : `${Number(d.speed_limit_mbps || 5)} Mbps`;
 
           let statusBadge = `<span class="tag tag-pending">PENDING</span>`;
           if (d.status === "approved" && overQuota) statusBadge = `<span class="tag tag-blocked">THROTTLED (0.5M)</span>`;
@@ -867,11 +903,14 @@
               <td><strong>${escapeHtml(d.device_name)}</strong></td>
               <td class="mono">
                 ${escapeHtml(d.mac_address)}<br/>
-                <span style="color:var(--muted); font-size:11px;">IP: ${escapeHtml(d.last_ip || "Offline")}</span>
+                <span style="color:${online ? "var(--green)" : "var(--muted)"}; font-size:11px; font-weight:${online ? "700" : "400"};">
+                  ${online ? `● ONLINE · ${escapeHtml(d.last_ip)}` : `IP: ${escapeHtml(d.last_ip || "Offline")}`}
+                </span>
               </td>
               <td>${statusBadge}</td>
               <td>
                 <select class="duration-select" onchange="updateDeviceQos('${safeId}', 'speed', this.value)">${speedOpts}</select>
+                <div class="mono" style="font-size:10.5px; color:${overQuota ? "var(--red)" : "var(--muted)"}; margin-top:2px;">Active: ${liveSpeedLabel}</div>
                 <select class="duration-select" style="margin-top:4px;" title="What to do when a device is tethered behind this one" onchange="updateDeviceQos('${safeId}', 'tether', this.value)">
                   <option value="allow" ${d.tether_policy !== "block" ? "selected" : ""}>Tethering: allow (shared cap)</option>
                   <option value="block" ${d.tether_policy === "block" ? "selected" : ""}>Tethering: block device</option>
