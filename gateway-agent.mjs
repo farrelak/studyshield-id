@@ -368,13 +368,41 @@ const lastSeenKernelBytes = new Map();
 const lastPipeRates = new Map();
 let previousApprovedIps = new Set();
 let lastAnchorConf = "";
+let lastApprovedDomainsKey = null;
+
+async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
+  try {
+    const reqRes = await unblocksPromise;
+    if (!reqRes || !reqRes.ok) return;
+    const rows = await reqRes.json();
+    if (!Array.isArray(rows)) return;
+    const now = Date.now();
+    const activeDomains = rows
+      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
+      .map((r) => String(r.domain || "").toLowerCase().trim())
+      .filter(Boolean)
+      .sort();
+    const key = [...new Set(activeDomains)].join(",");
+    if (lastApprovedDomainsKey !== null && key !== lastApprovedDomainsKey) {
+      execSync("dscacheutil -flushcache 2>/dev/null || true; killall -HUP mDNSResponder 2>/dev/null || true", { stdio: "ignore" });
+      console.log(`[DNS Flush] Active unblocks changed -> flushed macOS DNS cache (${key || "none"})`);
+    }
+    lastApprovedDomainsKey = key;
+  } catch {}
+}
 
 async function syncGateway() {
   const { macToIp } = readHotspotClients(HOTSPOT_IFACE);
   const kernelBytesMap = readPfLabelBytes();
 
+  const unblocksPromise = fetch(
+    `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
+    { headers: SB_HEADERS }
+  ).catch(() => null);
+
   const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
   const devices = await res.json();
+  await syncDnsCacheIfUnblocksChanged(unblocksPromise);
   if (!Array.isArray(devices)) return;
 
   const approvedClients = [];
