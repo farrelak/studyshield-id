@@ -459,7 +459,8 @@
       <hr class="divider" />
 
       <div class="info-box">
-        <strong>Where to find your Wi-Fi MAC Address:</strong><br />
+        <strong>Easiest way (on the dorm Wi-Fi):</strong> open <a href="http://192.168.2.1:8787/" target="_blank">http://192.168.2.1:8787</a>. The gateway reads your real MAC for you, so you cannot mistype it.<br /><br />
+        <strong>Or find your Wi-Fi MAC Address manually:</strong><br />
         • <strong>macOS:</strong> System Settings → Wi-Fi → Details → Hardware MAC Address<br />
         • <strong>Windows:</strong> Settings → Network & Internet → Wi-Fi → Hardware properties (Physical address)<br />
         • <strong>iOS / Android:</strong> Wi-Fi Settings → Tap connected network → Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC
@@ -564,8 +565,8 @@
 
   <script>
     const CFG = window.STUDYSHIELD_CONFIG || {};
-    const sbUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "";
-    const sbKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "";
+    const sbUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "https://nkedivdkhlbpscihnlcy.supabase.co";
+    const sbKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "sb_publishable_5FXIrWbSGcFmr-pTjBlDtA__4knQu4x";
     let supabaseClient = null;
 
     if (sbUrl && sbKey && window.supabase) {
@@ -967,34 +968,20 @@
       btn.textContent = "Registering MAC...";
 
       if (supabaseClient) {
-        // Enforce max 2 devices per NIM
-        const { data: existing } = await supabaseClient
-          .from("registered_devices")
-          .select("mac_address")
-          .eq("student_id", nim);
-
-        if (existing && existing.length >= 2 && !existing.some((d) => d.mac_address === mac)) {
-          alert("Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
-          btn.disabled = false;
-          btn.textContent = "Register Device MAC";
-          return;
-        }
-
-        const { error } = await supabaseClient.from("registered_devices").upsert(
-          {
-            student_id: nim,
-            device_name: deviceName,
-            mac_address: mac,
-            status: "pending",
-            speed_limit_mbps: 5,
-            quota_mb: 3072,
-            updated_at: new Date().toISOString()
-          },
-          { onConflict: "mac_address" }
-        );
+        // The 2-device limit and duplicate-MAC check are enforced by the database (RLS + unique MAC).
+        const { error } = await supabaseClient.from("registered_devices").insert({
+          student_id: nim,
+          device_name: deviceName,
+          mac_address: mac,
+          status: "pending",
+          speed_limit_mbps: 5,
+          quota_mb: 3072
+        });
 
         if (error) {
-          alert("Database error: " + error.message);
+          if (error.code === "23505") alert("This MAC address is already registered. Ask Network Operations if you need it changed.");
+          else if (error.code === "42501") alert("Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
+          else alert("Database error: " + error.message);
           btn.disabled = false;
           btn.textContent = "Register Device MAC";
           return;
@@ -1016,11 +1003,8 @@
       if (macPollTimer) clearInterval(macPollTimer);
       macPollTimer = setInterval(async () => {
         if (!supabaseClient) return;
-        const { data } = await supabaseClient
-          .from("registered_devices")
-          .select("status, speed_limit_mbps, quota_mb")
-          .eq("mac_address", mac)
-          .maybeSingle();
+        const { data: rows } = await supabaseClient.rpc("device_status", { p_mac: mac });
+        const data = rows && rows[0];
 
         if (data) {
           document.getElementById("macRecSpeed").textContent = `${data.speed_limit_mbps} Mbps`;
@@ -1062,11 +1046,7 @@
       }
 
       container.innerHTML = `<div class="info-box">Querying gateway telemetry for NIM ${nim}...</div>`;
-      const { data, error } = await supabaseClient
-        .from("registered_devices")
-        .select("*")
-        .eq("student_id", nim)
-        .order("created_at", { ascending: false });
+      const { data, error } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
 
       if (error || !data || !data.length) {
         container.innerHTML = `<div class="info-box">No devices registered under NIM <strong>${nim}</strong>. Use Tab 2 to register your MAC address.</div>`;
@@ -1142,3 +1122,4 @@
   </script>
 </body>
 </html>
+
