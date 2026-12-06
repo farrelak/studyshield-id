@@ -67,10 +67,8 @@ exports.handler = async (event) => {
     };
   }
 
-  // Only a signed-in admin may change the NextDNS lists. The browser sends its Supabase
-  // access token; we ask Supabase who it belongs to and check that email against ADMIN_EMAILS.
-  const sbUrl = process.env.SUPABASE_URL || "https://nkedivdkhlbpscihnlcy.supabase.co";
-  const sbAnon = process.env.SUPABASE_ANON_KEY || "sb_publishable_5FXIrWbSGcFmr-pTjBlDtA__4knQu4x";
+  const sbUrl = process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co";
+  const sbAnon = process.env.SUPABASE_ANON_KEY || "sb_publishable_t5GxxaEvjBfookUSYSj4vQ_wAkyQBii";
   const admins = (process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
   const token = ((event.headers && (event.headers.authorization || event.headers.Authorization)) || "").replace(/^Bearer\s+/i, "");
   let adminEmail = null;
