@@ -419,6 +419,10 @@ async function syncGateway() {
 
     if (liveIp && dev.last_ip !== liveIp) {
       patch.last_ip = liveIp;
+      patch.last_seen = new Date().toISOString();
+      needsPatch = true;
+    } else if (!liveIp && dev.last_ip !== null) {
+      patch.last_ip = null;
       needsPatch = true;
     }
 
@@ -451,7 +455,9 @@ async function syncGateway() {
     }
 
     if (needsPatch) {
-      patch.updated_at = new Date().toISOString();
+      const nowIso = new Date().toISOString();
+      if (liveIp) patch.last_seen = nowIso;
+      patch.updated_at = nowIso;
       await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
         method: "PATCH",
         headers: SB_HEADERS,

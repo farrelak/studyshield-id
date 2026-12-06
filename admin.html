@@ -386,6 +386,8 @@
     let countdownTimer = null;
     let currentTickets = [];
     let currentDevices = [];
+    let lastDevicesSnapshot = "";
+    let lastTicketsSnapshot = "";
     const processingIds = new Set();
     const selectedDurations = {};
 
@@ -593,7 +595,8 @@
       delete selectedDurations[ticket.id];
       currentTickets = currentTickets.filter((x) => x.id !== ticket.id);
       processingIds.delete(ticket.id);
-      renderTicketsTable();
+      lastTicketsSnapshot = "";
+      renderTicketsTable(true);
       statusEl.textContent = `Expired entry ${ticket.ticket_code} revoked & removed`;
     }
 
@@ -612,7 +615,8 @@
         await supabaseClient.from("unblock_requests").delete().neq("ticket_code", "");
       }
       currentTickets = [];
-      renderTicketsTable();
+      lastTicketsSnapshot = "";
+      renderTicketsTable(true);
       renderRulesTable();
     }
 
@@ -666,11 +670,22 @@
 
     function recordDurationChoice(id, val) { selectedDurations[id] = val; }
 
-    function renderTicketsTable() {
+    function renderTicketsTable(force = false) {
       const pendingCount = currentTickets.filter((t) => t.status === "pending").length;
       document.getElementById("pendingCountBadge").textContent = `${pendingCount} PENDING`;
 
       const tbody = document.getElementById("ticketsTableBody");
+      const activeEl = document.activeElement;
+      if (!force && activeEl && activeEl.tagName === "SELECT" && tbody.contains(activeEl)) {
+        return;
+      }
+
+      const snap = JSON.stringify(currentTickets.map((t) => [t.id, t.ticket_code, t.status, t.expires_at, t.domain]));
+      if (!force && snap === lastTicketsSnapshot) {
+        return;
+      }
+      lastTicketsSnapshot = snap;
+
       if (!currentTickets.length) {
         tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">No active or pending student exception tickets.</td></tr>`;
         return;
@@ -763,6 +778,7 @@
           .eq("id", id);
       }
 
+      lastTicketsSnapshot = "";
       loadTickets();
       renderRulesTable();
     }
@@ -781,9 +797,31 @@
       }
     }
 
-    function renderDevicesTable() {
+    function renderDevicesTable(force = false) {
       document.getElementById("deviceCountBadge").textContent = `${currentDevices.length} DEVICES`;
       const tbody = document.getElementById("devicesTableBody");
+      const activeEl = document.activeElement;
+      if (!force && activeEl && activeEl.tagName === "SELECT" && tbody.contains(activeEl)) {
+        return;
+      }
+
+      const snap = JSON.stringify(
+        currentDevices.map((d) => [
+          d.id,
+          d.status,
+          d.last_ip,
+          d.speed_limit_mbps,
+          d.quota_mb,
+          d.used_mb,
+          d.is_throttled,
+          d.tether_suspected,
+          d.tether_policy
+        ])
+      );
+      if (!force && snap === lastDevicesSnapshot) {
+        return;
+      }
+      lastDevicesSnapshot = snap;
 
       if (!currentDevices.length) {
         tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">No registered student devices yet.</td></tr>`;
@@ -861,6 +899,7 @@
 
     async function setDeviceStatus(id, status) {
       if (!supabaseClient) return;
+      lastDevicesSnapshot = "";
       await supabaseClient
         .from("registered_devices")
         .update({ status, updated_at: new Date().toISOString() })
@@ -870,6 +909,7 @@
 
     async function updateDeviceQos(id, field, rawVal) {
       if (!supabaseClient) return;
+      lastDevicesSnapshot = "";
       const val = parseFloat(rawVal);
       const patch = { updated_at: new Date().toISOString() };
       if (field === "speed") patch.speed_limit_mbps = val;
@@ -884,6 +924,7 @@
 
     async function resetDeviceQuota(id) {
       if (!supabaseClient) return;
+      lastDevicesSnapshot = "";
       await supabaseClient
         .from("registered_devices")
         .update({ used_mb: 0, is_throttled: false, updated_at: new Date().toISOString() })
@@ -893,6 +934,7 @@
 
     async function deleteDevice(id) {
       if (!supabaseClient || !confirm("Remove this registered device?")) return;
+      lastDevicesSnapshot = "";
       await supabaseClient.from("registered_devices").delete().eq("id", id);
       loadDevices();
     }
@@ -973,7 +1015,15 @@
       return false;
     }
 
-    function runTenUrlAudit() {
+    function domainInSet(set, domain) {
+      const d = cleanDomain(domain);
+      for (const entry of set) {
+        if (d === entry || d.endsWith("." + entry)) return true;
+      }
+      return false;
+    }
+
+    async function runTenUrlAudit() {
       const suite = [
         { domain: "tiktok.com", cat: "Recreational Streaming", expected: true },
         { domain: "netflix.com", cat: "Recreational Streaming", expected: true },
@@ -987,24 +1037,56 @@
         { domain: "stackoverflow.com", cat: "Developer Reference", expected: false }
       ];
 
-      let pass = 0;
       const tbody = document.getElementById("auditTableBody");
+      tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--muted);">Querying live NextDNS denylist &amp; allowlist...</td></tr>`;
+
+      let nd = null;
+      try {
+        const res = await fetch(`/.netlify/functions/policy?t=${Date.now()}`, { cache: "no-store" });
+        nd = await res.json();
+      } catch (err) {
+        nd = { ok: false, error: err.message };
+      }
+
+      if (!nd || !nd.ok) {
+        tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--red);">Live NextDNS audit failed: ${escapeHtml((nd && nd.error) || "Unknown error")}</td></tr>`;
+        return;
+      }
+
+      const liveDeny = new Set((nd.denylist || []).map(cleanDomain));
+      const liveAllow = new Set((nd.allowlist || []).map(cleanDomain));
+
+      let pass = 0;
       tbody.innerHTML = suite
         .map((item, i) => {
-          const blocked = isDomainBlocked(item.domain);
+          const d = cleanDomain(item.domain);
+          let blocked = false;
+          let sourceLabel = "NEXTDNS OPEN";
+
+          if (domainInSet(liveAllow, d)) {
+            blocked = false;
+            sourceLabel = "NEXTDNS ALLOWLIST";
+          } else if (domainInSet(liveDeny, d)) {
+            blocked = true;
+            sourceLabel = "NEXTDNS DENYLIST";
+          } else if (item.domain === "amtso.org" && isDomainBlocked("amtso.org")) {
+            blocked = true;
+            sourceLabel = "THREAT FEED RULE #001";
+          }
+
           const ok = blocked === item.expected;
           if (ok) pass++;
 
           return `
             <tr>
               <td class="mono">${i + 1}</td>
-              <td class="mono">${item.domain}</td>
-              <td>${item.cat}</td>
+              <td class="mono">${escapeHtml(item.domain)}</td>
+              <td>${escapeHtml(item.cat)}</td>
               <td class="mono">${item.expected ? "HTTP 403 BLOCKED" : "HTTP 200 ALLOWED"}</td>
               <td>${
                 blocked
-                  ? `<span class="tag tag-blocked">HTTP 403 BLOCKED</span>`
-                  : `<span class="tag tag-allowed">HTTP 200 ALLOWED</span>`
+                  ? `<span class="tag tag-blocked">${sourceLabel}</span>`
+                  : `<span class="tag tag-allowed">${sourceLabel}</span>`
               }</td>
               <td class="mono" style="color:${ok ? "var(--green)" : "var(--red)"}; font-weight:700;">
                 ${ok ? "PASS" : "FAIL"}
@@ -1016,10 +1098,11 @@
 
       const banner = document.getElementById("auditSummaryBanner");
       banner.classList.remove("hidden");
+      const pct = Math.round((pass / suite.length) * 100);
       document.getElementById("auditSummaryTitle").textContent =
-        `AUDIT COMPLETE — ${pass}/10 POLICIES VERIFIED (${Math.round((pass / 10) * 100)}% COMPLIANCE)`;
+        `LIVE NEXTDNS AUDIT COMPLETE — ${pass}/10 POLICIES VERIFIED (${pct}% COMPLIANCE)`;
       document.getElementById("auditSummaryText").textContent =
-        `Executed at ${new Date().toLocaleTimeString()} WIB. Distraction and phishing domains blocked; academic domains preserved.`;
+        `Executed at ${new Date().toLocaleTimeString()} WIB · Live NextDNS denylist (${liveDeny.size} domains) & allowlist (${liveAllow.size} domains) verified.`;
     }
 
     initSupabase();

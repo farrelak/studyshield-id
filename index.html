@@ -577,6 +577,15 @@
       }
     }
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
     function switchPortalTab(tab) {
       document.getElementById("panelContent").classList.toggle("hidden", tab !== "content");
       document.getElementById("panelMac").classList.toggle("hidden", tab !== "mac");
@@ -588,7 +597,12 @@
 
       if (tab === "quota") {
         const nim = document.getElementById("quotaNimInput").value.trim();
-        if (nim) fetchStudentDevices(nim);
+        if (nim) {
+          fetchStudentDevices(nim);
+          startQuotaLiveSync(nim);
+        }
+      } else {
+        stopQuotaLiveSync();
       }
     }
 
@@ -968,7 +982,23 @@
       btn.textContent = "Registering MAC...";
 
       if (supabaseClient) {
-        // The 2-device limit and duplicate-MAC check are enforced by the database (RLS + unique MAC).
+        const { data: existingDevs } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
+        if (Array.isArray(existingDevs)) {
+          if (existingDevs.some((d) => normalizeMac(d.mac_address) === mac)) {
+            alert("This MAC address is already registered. Ask Network Operations if you need it changed.");
+            btn.disabled = false;
+            btn.textContent = "Register Device MAC";
+            return;
+          }
+          if (existingDevs.length >= 2) {
+            alert("Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
+            btn.disabled = false;
+            btn.textContent = "Register Device MAC";
+            return;
+          }
+        }
+
+        // The 2-device limit and duplicate-MAC check are also enforced by the database (RLS + unique MAC).
         const { error } = await supabaseClient.from("registered_devices").insert({
           student_id: nim,
           device_name: deviceName,
@@ -1030,34 +1060,57 @@
     }
 
     // --- TAB 3: QUOTA & SPEED LOOKUP ---
+    let quotaPollTimer = null;
+    let activeQuotaNim = "";
+
+    function stopQuotaLiveSync() {
+      if (quotaPollTimer) clearInterval(quotaPollTimer);
+      quotaPollTimer = null;
+    }
+
+    function startQuotaLiveSync(nim) {
+      stopQuotaLiveSync();
+      activeQuotaNim = nim;
+      if (!nim) return;
+      quotaPollTimer = setInterval(() => {
+        if (!document.getElementById("panelQuota").classList.contains("hidden") && activeQuotaNim) {
+          fetchStudentDevices(activeQuotaNim, true);
+        }
+      }, 3000);
+    }
+
     async function lookupStudentDevices(e) {
       e.preventDefault();
       const nim = document.getElementById("quotaNimInput").value.trim();
       if (!nim) return;
       syncNimInputs(nim);
       await fetchStudentDevices(nim);
+      startQuotaLiveSync(nim);
     }
 
-    async function fetchStudentDevices(nim) {
+    async function fetchStudentDevices(nim, silent = false) {
       const container = document.getElementById("studentDevicesList");
       if (!supabaseClient) {
         container.innerHTML = `<div class="info-box">Supabase not connected.</div>`;
         return;
       }
 
-      container.innerHTML = `<div class="info-box">Querying gateway telemetry for NIM ${nim}...</div>`;
+      if (!silent) {
+        container.innerHTML = `<div class="info-box">Querying gateway telemetry for NIM ${escapeHtml(nim)}...</div>`;
+      }
       const { data, error } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
 
       if (error || !data || !data.length) {
-        container.innerHTML = `<div class="info-box">No devices registered under NIM <strong>${nim}</strong>. Use Tab 2 to register your MAC address.</div>`;
+        container.innerHTML = `<div class="info-box">No devices registered under NIM <strong>${escapeHtml(nim)}</strong>. Use Tab 2 to register your MAC address.</div>`;
         return;
       }
 
-      container.innerHTML = data
+      const syncNote = `<div class="mono" style="font-size:11px; color:var(--label); margin-bottom:8px;">Live telemetry · auto-refreshing every 3s · updated ${new Date().toLocaleTimeString()}</div>`;
+      container.innerHTML = syncNote + data
         .map((d) => {
           const used = Number(d.used_mb || 0).toFixed(1);
           const quota = Number(d.quota_mb || 3072);
-          const pct = Math.min(100, Math.round((used / quota) * 100));
+          const pct = Math.min(100, Math.round((Number(used) / quota) * 100));
           const throttled = d.is_throttled || Number(used) >= quota;
           const activeSpeed = throttled ? "0.5 Mbps (THROTTLED)" : `${d.speed_limit_mbps} Mbps`;
 
@@ -1069,7 +1122,7 @@
           return `
             <div class="receipt-card">
               <div class="receipt-top">
-                <span class="receipt-heading">${d.device_name} · ${d.mac_address}</span>
+                <span class="receipt-heading">${escapeHtml(d.device_name)} · ${escapeHtml(d.mac_address)}</span>
                 <span class="${statusClass}">${statusLabel}</span>
               </div>
               <div class="receipt-grid" style="margin-bottom: 6px;">
@@ -1079,7 +1132,7 @@
                 </div>
                 <div>
                   <div class="r-label">Assigned Local IP</div>
-                  <div class="r-val">${d.last_ip || "Awaiting Wi-Fi association"}</div>
+                  <div class="r-val">${escapeHtml(d.last_ip || "Awaiting Wi-Fi association")}</div>
                 </div>
                 <div style="grid-column: 1 / -1;">
                   <div class="r-label">Daily Data Capacity (${used} MB / ${quota} MB — ${pct}%)</div>
