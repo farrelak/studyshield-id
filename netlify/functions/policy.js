@@ -20,18 +20,15 @@ exports.handler = async (event) => {
     };
   }
 
-  const headers = {
-    "X-Api-Key": apiKey,
-    "Content-Type": "application/json"
-  };
-
+  const getHeaders = { "X-Api-Key": apiKey };
+  const jsonHeaders = { "X-Api-Key": apiKey, "Content-Type": "application/json" };
   const baseUrl = `https://api.nextdns.io/profiles/${profileId}`;
 
   if (event.httpMethod === "GET") {
     try {
       const [denyRes, allowRes] = await Promise.all([
-        fetch(`${baseUrl}/denylist`, { method: "GET", headers }),
-        fetch(`${baseUrl}/allowlist`, { method: "GET", headers })
+        fetch(`${baseUrl}/denylist`, { method: "GET", headers: getHeaders }),
+        fetch(`${baseUrl}/allowlist`, { method: "GET", headers: getHeaders })
       ]);
 
       const denyJson = await denyRes.json();
@@ -69,7 +66,11 @@ exports.handler = async (event) => {
 
   const sbUrl = process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co";
   const sbAnon = process.env.SUPABASE_ANON_KEY || "sb_publishable_t5GxxaEvjBfookUSYSj4vQ_wAkyQBii";
-  const admins = (process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const admins = (process.env.ADMIN_EMAILS || "farrelal27@gmail.com")
+    .toLowerCase()
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const token = ((event.headers && (event.headers.authorization || event.headers.Authorization)) || "").replace(/^Bearer\s+/i, "");
   let adminEmail = null;
   if (token && admins.length) {
@@ -82,7 +83,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 401,
       headers: corsHeaders,
-      body: JSON.stringify({ ok: false, error: "Admin sign-in required (and ADMIN_EMAILS must be set in Netlify env)" })
+      body: JSON.stringify({ ok: false, error: "Admin sign-in required" })
     };
   }
 
@@ -92,28 +93,31 @@ exports.handler = async (event) => {
       .map((d) => d.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0].trim())
       .filter(Boolean);
 
+    const results = [];
     for (const domain of cleanList) {
       if (action === "allow") {
-        await fetch(`${baseUrl}/denylist/${encodeURIComponent(domain)}`, { method: "DELETE", headers });
-        await fetch(`${baseUrl}/allowlist`, {
+        const delRes = await fetch(`${baseUrl}/denylist/${encodeURIComponent(domain)}`, { method: "DELETE", headers: getHeaders });
+        const addRes = await fetch(`${baseUrl}/allowlist`, {
           method: "POST",
-          headers,
+          headers: jsonHeaders,
           body: JSON.stringify({ id: domain, active: true })
         });
+        results.push({ domain, delStatus: delRes.status, addStatus: addRes.status });
       } else if (action === "block") {
-        await fetch(`${baseUrl}/allowlist/${encodeURIComponent(domain)}`, { method: "DELETE", headers });
-        await fetch(`${baseUrl}/denylist`, {
+        const delRes = await fetch(`${baseUrl}/allowlist/${encodeURIComponent(domain)}`, { method: "DELETE", headers: getHeaders });
+        const addRes = await fetch(`${baseUrl}/denylist`, {
           method: "POST",
-          headers,
+          headers: jsonHeaders,
           body: JSON.stringify({ id: domain, active: true })
         });
+        results.push({ domain, delStatus: delRes.status, addStatus: addRes.status });
       }
     }
 
     return {
       statusCode: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({ ok: true, action, domains: cleanList })
+      body: JSON.stringify({ ok: true, action, domains: cleanList, results })
     };
   } catch (err) {
     return {
