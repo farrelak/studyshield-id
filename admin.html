@@ -419,8 +419,8 @@
     }
 
     function initSupabase() {
-      const savedUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "https://nkedivdkhlbpscihnlcy.supabase.co";
-      const savedKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "sb_publishable_5FXIrWbSGcFmr-pTjBlDtA__4knQu4x";
+      const savedUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co";
+      const savedKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "sb_publishable_t5GxxaEvjBfookUSYSj4vQ_wAkyQBii";
 
       document.getElementById("cfgSupabaseUrl").value = savedUrl;
       document.getElementById("cfgSupabaseKey").value = savedKey;
@@ -694,6 +694,7 @@
           const chosenDur = selectedDurations[t.id] || "0.25";
           const opts = [
             { val: "0.25", label: "15 Secs (Demo)" },
+            { val: "5", label: "5 Mins" },
             { val: "15", label: "15 Mins" },
             { val: "30", label: "30 Mins" },
             { val: "60", label: "1 Hour" }
@@ -738,7 +739,15 @@
         const cleaned = cleanDomain(domain);
         approvedDomainsSet.add(cleaned);
         localRules.forEach((r) => { r.domains = r.domains.filter((d) => d !== cleaned); });
-        await callNextDnsBridge("allow", [cleaned]);
+        const bridgeRes = await callNextDnsBridge("allow", [cleaned]);
+        const statusEl = document.getElementById("apiSyncStatus");
+        if (bridgeRes && bridgeRes.ok) {
+          statusEl.textContent = `NextDNS allow synced for ${cleaned}`;
+        } else {
+          const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+          statusEl.textContent = `NextDNS sync error: ${errMsg}`;
+          alert(`NextDNS sync failed: ${errMsg}`);
+        }
       }
 
       if (supabaseClient) {
@@ -936,7 +945,16 @@
       const rule = localRules.find((r) => r.rule_key === ruleKey);
       if (!rule) return;
       rule.is_blocked = !rule.is_blocked;
-      await callNextDnsBridge(rule.is_blocked ? "block" : "allow", rule.domains);
+      const action = rule.is_blocked ? "block" : "allow";
+      const bridgeRes = await callNextDnsBridge(action, rule.domains);
+      const statusEl = document.getElementById("apiSyncStatus");
+      if (bridgeRes && bridgeRes.ok) {
+        statusEl.textContent = `NextDNS ${action} synced for ${rule.rule_key}`;
+      } else {
+        const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+        statusEl.textContent = `NextDNS sync error: ${errMsg}`;
+        alert(`NextDNS sync failed: ${errMsg}`);
+      }
       if (supabaseClient) {
         await supabaseClient
           .from("policy_rules")

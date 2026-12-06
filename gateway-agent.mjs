@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-import { execSync } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import dns from "node:dns/promises";
 
-const PF_CONF_PATH = "/tmp/studyshield_pf.conf";
+const PF_ANCHOR_NAME = "studyshield";
+const MAIN_PF_CONF_PATH = "/tmp/studyshield_main_pf.conf";
+const ANCHOR_PF_CONF_PATH = "/tmp/studyshield_anchor_pf.conf";
 const POLL_INTERVAL_MS = 3000;
+const WALLED_GARDEN_TTL_MS = 60000;
 const PORTAL_URL = "https://study-shield-is.netlify.app";
 
 const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
@@ -116,6 +119,26 @@ if (isCheckMode) {
   await runCheck();
 }
 
+function ensurePfAnchorInstalled() {
+  const mainConf = [
+    `scrub-anchor "com.apple/*"`,
+    `nat-anchor "com.apple/*"`,
+    `rdr-anchor "com.apple/*"`,
+    `dummynet-anchor "com.apple/*"`,
+    `dummynet-anchor "${PF_ANCHOR_NAME}"`,
+    `anchor "com.apple/*"`,
+    `anchor "${PF_ANCHOR_NAME}"`,
+    `load anchor "com.apple" from "/etc/pf.anchors/com.apple"`
+  ].join("\n") + "\n";
+
+  fs.writeFileSync(MAIN_PF_CONF_PATH, mainConf, "utf8");
+  execSync("pfctl -e 2>/dev/null || true");
+  const currentRules = execSync("pfctl -sr 2>/dev/null || true", { encoding: "utf8" });
+  if (!currentRules.includes(`anchor "${PF_ANCHOR_NAME}"`)) {
+    execSync(`pfctl -f ${MAIN_PF_CONF_PATH} 2>/dev/null`);
+  }
+}
+
 function startMacHelperServer() {
   const server = http.createServer((req, res) => {
     const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
@@ -144,26 +167,85 @@ a{display:inline-block;background:#0f294a;color:#fff;padding:10px 16px;text-deco
   });
 }
 
+const tetherHitsByIp = new Map();
+const tetherSuspectedIps = new Set();
+let tcpdumpProc = null;
+
+function startTetherWatcher() {
+  try {
+    tcpdumpProc = spawn(
+      "tcpdump",
+      ["-i", HOTSPOT_IFACE, "-n", "-l", "-v", "ip and not dst net 224.0.0.0/4 and not broadcast"],
+      { stdio: ["ignore", "pipe", "ignore"] }
+    );
+  } catch {
+    tcpdumpProc = null;
+    return;
+  }
+
+  let buffer = "";
+  let pendingTtl = null;
+
+  tcpdumpProc.stdout.on("data", (chunk) => {
+    buffer += chunk.toString("utf8");
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+
+    for (const line of lines) {
+      const ttlMatch = line.match(/\bttl\s+(\d+)\b/i);
+      if (ttlMatch) {
+        pendingTtl = Number(ttlMatch[1]);
+        continue;
+      }
+
+      const pktMatch = line.match(/^\s+(\d+\.\d+\.\d+\.\d+)(?:\.\d+)?\s+>/);
+      if (pktMatch) {
+        const srcIp = pktMatch[1];
+        if (pendingTtl !== null && srcIp !== GATEWAY_IP && [62, 63, 126, 127].includes(pendingTtl)) {
+          const hits = (tetherHitsByIp.get(srcIp) || 0) + 1;
+          tetherHitsByIp.set(srcIp, hits);
+          if (hits >= 3) {
+            tetherSuspectedIps.add(srcIp);
+          }
+        }
+        pendingTtl = null;
+      }
+    }
+  });
+
+  tcpdumpProc.on("error", () => {
+    tcpdumpProc = null;
+  });
+}
+
+const cachedWalledGardenIps = new Set();
+let lastWalledGardenResolveAt = 0;
+
 async function resolveWalledGardenIps() {
+  const now = Date.now();
+  if (now - lastWalledGardenResolveAt < WALLED_GARDEN_TTL_MS && cachedWalledGardenIps.size > 0) {
+    return [...cachedWalledGardenIps].sort();
+  }
+
   const hosts = [
     "study-shield-is.netlify.app",
     new URL(supabaseUrl).hostname,
     "cdn.jsdelivr.net"
   ];
-  const ips = new Set();
   for (const h of hosts) {
     try {
       const records = await dns.resolve4(h);
-      records.forEach((ip) => ips.add(ip));
+      records.forEach((ip) => cachedWalledGardenIps.add(ip));
     } catch {}
   }
-  return [...ips];
+  lastWalledGardenResolveAt = now;
+  return [...cachedWalledGardenIps].sort();
 }
 
 function readPfLabelBytes() {
   const usageByIp = new Map();
   try {
-    const out = execSync("pfctl -sl 2>/dev/null || true", { encoding: "utf8" });
+    const out = execSync(`pfctl -a ${PF_ANCHOR_NAME} -sl 2>/dev/null || true`, { encoding: "utf8" });
     for (const line of out.split("\n")) {
       const parts = line.trim().split(/\s+/);
       if (parts.length < 4) continue;
@@ -175,6 +257,9 @@ function readPfLabelBytes() {
 }
 
 const lastSeenKernelBytes = new Map();
+const lastPipeRates = new Map();
+let previousApprovedIps = new Set();
+let lastAnchorConf = "";
 
 async function syncGateway() {
   const { macToIp } = readHotspotClients(HOTSPOT_IFACE);
@@ -185,6 +270,7 @@ async function syncGateway() {
   if (!Array.isArray(devices)) return;
 
   const approvedClients = [];
+  const tetherBlockedDevices = [];
 
   for (const dev of devices) {
     const mac = normalizeMac(dev.mac_address);
@@ -197,6 +283,11 @@ async function syncGateway() {
 
     if (liveIp && dev.last_ip !== liveIp) {
       patch.last_ip = liveIp;
+      needsPatch = true;
+    }
+
+    if (liveIp && tetherSuspectedIps.has(liveIp) && !dev.tether_suspected) {
+      patch.tether_suspected = true;
       needsPatch = true;
     }
 
@@ -232,20 +323,39 @@ async function syncGateway() {
       });
     }
 
+    const isTetherSuspected = Boolean(dev.tether_suspected) || Boolean(liveIp && tetherSuspectedIps.has(liveIp));
+    const blockedByTether = isTetherSuspected && dev.tether_policy === "block";
+
     if (dev.status === "approved" && liveIp) {
-      approvedClients.push({
-        mac,
-        ip: liveIp,
-        speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
-        usedMb,
-        quotaMb
-      });
+      if (blockedByTether) {
+        tetherBlockedDevices.push(`${liveIp} (${mac})`);
+      } else {
+        approvedClients.push({
+          mac,
+          ip: liveIp,
+          speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
+          usedMb,
+          quotaMb
+        });
+      }
     }
   }
 
+  approvedClients.sort((a, b) => a.ip.localeCompare(b.ip));
+
+  const currentApprovedIps = new Set(approvedClients.map((c) => c.ip));
+  for (const oldIp of previousApprovedIps) {
+    if (!currentApprovedIps.has(oldIp)) {
+      try {
+        execSync(`pfctl -k ${oldIp} 2>/dev/null || true`, { stdio: "ignore" });
+      } catch {}
+    }
+  }
+  previousApprovedIps = currentApprovedIps;
+
   const walledGardenIps = await resolveWalledGardenIps();
-  const pfLines = [
-    `set skip on lo0`,
+  const dummynetLines = [];
+  const filterLines = [
     `pass quick on ${HOTSPOT_IFACE} proto udp from any port 67:68 to any port 67:68`,
     `pass quick on ${HOTSPOT_IFACE} proto { tcp udp } from any to any port 53`,
     `pass quick on ${HOTSPOT_IFACE} proto tcp from any to ${GATEWAY_IP} port 8787`,
@@ -253,39 +363,67 @@ async function syncGateway() {
   ];
 
   for (const wgIp of walledGardenIps) {
-    pfLines.push(`pass quick on ${HOTSPOT_IFACE} from any to ${wgIp}`);
-    pfLines.push(`pass quick on ${HOTSPOT_IFACE} from ${wgIp} to any`);
+    filterLines.push(`pass quick on ${HOTSPOT_IFACE} from any to ${wgIp}`);
+    filterLines.push(`pass quick on ${HOTSPOT_IFACE} from ${wgIp} to any`);
   }
 
   approvedClients.forEach((client, idx) => {
     const downPipe = 101 + idx;
     const upPipe = 201 + idx;
     const kbitRate = Math.max(128, Math.round(client.speedMbps * 1000));
-    execSync(`dnctl pipe ${downPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
-    execSync(`dnctl pipe ${upPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
-    pfLines.push(
-      `pass in quick on ${HOTSPOT_IFACE} from ${client.ip} to any pipe ${upPipe} label "ss_up_${client.ip}"`,
-      `pass out quick on ${HOTSPOT_IFACE} from any to ${client.ip} pipe ${downPipe} label "ss_down_${client.ip}"`
+
+    if (lastPipeRates.get(downPipe) !== kbitRate) {
+      execSync(`dnctl pipe ${downPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+      lastPipeRates.set(downPipe, kbitRate);
+    }
+    if (lastPipeRates.get(upPipe) !== kbitRate) {
+      execSync(`dnctl pipe ${upPipe} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+      lastPipeRates.set(upPipe, kbitRate);
+    }
+
+    dummynetLines.push(
+      `dummynet in quick on ${HOTSPOT_IFACE} from ${client.ip} to any pipe ${upPipe}`,
+      `dummynet out quick on ${HOTSPOT_IFACE} from any to ${client.ip} pipe ${downPipe}`
+    );
+    filterLines.push(
+      `pass in quick on ${HOTSPOT_IFACE} from ${client.ip} to any label "ss_up_${client.ip}"`,
+      `pass out quick on ${HOTSPOT_IFACE} from any to ${client.ip} label "ss_down_${client.ip}"`
     );
   });
 
-  pfLines.push(`block drop in quick on ${HOTSPOT_IFACE} from any to any`);
+  filterLines.push(`block drop in quick on ${HOTSPOT_IFACE} from any to any`);
 
-  fs.writeFileSync(PF_CONF_PATH, pfLines.join("\n") + "\n", "utf8");
-  execSync("pfctl -e 2>/dev/null || true");
-  execSync(`pfctl -R ${PF_CONF_PATH} 2>/dev/null`);
+  const anchorConf = [...dummynetLines, ...filterLines].join("\n") + "\n";
+  if (anchorConf !== lastAnchorConf) {
+    fs.writeFileSync(ANCHOR_PF_CONF_PATH, anchorConf, "utf8");
+    execSync(`pfctl -a ${PF_ANCHOR_NAME} -f ${ANCHOR_PF_CONF_PATH} 2>/dev/null`);
+    lastSeenKernelBytes.clear();
+    lastAnchorConf = anchorConf;
+  }
 
-  const summary = approvedClients.length
-    ? approvedClients.map((c) => `${c.ip} (${c.mac}) -> ${c.speedMbps} Mbps [${c.usedMb.toFixed(1)}/${c.quotaMb} MB]`).join(" | ")
-    : "No approved clients online (Walled Garden active)";
-  console.log(`[${new Date().toLocaleTimeString()}] [${HOTSPOT_IFACE}] ARP: ${macToIp.size} | ${summary}`);
+  const parts = [];
+  if (approvedClients.length) {
+    parts.push(
+      approvedClients.map((c) => `${c.ip} (${c.mac}) -> ${c.speedMbps} Mbps [${c.usedMb.toFixed(1)}/${c.quotaMb} MB]`).join(" | ")
+    );
+  } else {
+    parts.push("No approved clients online (Walled Garden active)");
+  }
+  if (tetherBlockedDevices.length) {
+    parts.push(`TETHER BLOCKED: ${tetherBlockedDevices.join(", ")}`);
+  }
+  console.log(`[${new Date().toLocaleTimeString()}] [${HOTSPOT_IFACE}] ARP: ${macToIp.size} | ${parts.join(" | ")}`);
 }
 
 function cleanup() {
   try {
+    if (tcpdumpProc) tcpdumpProc.kill("SIGTERM");
+  } catch {}
+  try {
     execSync("dnctl -q flush 2>/dev/null || true");
-    execSync("pfctl -R /etc/pf.conf 2>/dev/null || true");
-    if (fs.existsSync(PF_CONF_PATH)) fs.unlinkSync(PF_CONF_PATH);
+    execSync(`pfctl -a ${PF_ANCHOR_NAME} -F all 2>/dev/null || true`);
+    if (fs.existsSync(ANCHOR_PF_CONF_PATH)) fs.unlinkSync(ANCHOR_PF_CONF_PATH);
+    if (fs.existsSync(MAIN_PF_CONF_PATH)) fs.unlinkSync(MAIN_PF_CONF_PATH);
   } catch {}
   process.exit(0);
 }
@@ -294,6 +432,8 @@ process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 
 console.log("=== StudyShield Real-Time Gateway Agent ===");
+ensurePfAnchorInstalled();
 startMacHelperServer();
+startTetherWatcher();
 setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
 syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
