@@ -1,7 +1,7 @@
 exports.handler = async (event) => {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
   };
 
@@ -64,6 +64,27 @@ exports.handler = async (event) => {
       statusCode: 405,
       headers: corsHeaders,
       body: JSON.stringify({ ok: false, error: "Method Not Allowed" })
+    };
+  }
+
+  // Only a signed-in admin may change the NextDNS lists. The browser sends its Supabase
+  // access token; we ask Supabase who it belongs to and check that email against ADMIN_EMAILS.
+  const sbUrl = process.env.SUPABASE_URL || "https://nkedivdkhlbpscihnlcy.supabase.co";
+  const sbAnon = process.env.SUPABASE_ANON_KEY || "sb_publishable_5FXIrWbSGcFmr-pTjBlDtA__4knQu4x";
+  const admins = (process.env.ADMIN_EMAILS || "").toLowerCase().split(",").map((s) => s.trim()).filter(Boolean);
+  const token = ((event.headers && (event.headers.authorization || event.headers.Authorization)) || "").replace(/^Bearer\s+/i, "");
+  let adminEmail = null;
+  if (token && admins.length) {
+    try {
+      const who = await fetch(`${sbUrl}/auth/v1/user`, { headers: { apikey: sbAnon, Authorization: `Bearer ${token}` } });
+      if (who.ok) adminEmail = String((await who.json()).email || "").toLowerCase();
+    } catch (e) { adminEmail = null; }
+  }
+  if (!adminEmail || !admins.includes(adminEmail)) {
+    return {
+      statusCode: 401,
+      headers: corsHeaders,
+      body: JSON.stringify({ ok: false, error: "Admin sign-in required (and ADMIN_EMAILS must be set in Netlify env)" })
     };
   }
 
