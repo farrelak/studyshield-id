@@ -8,8 +8,9 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const WEB_DIR = path.resolve(__dirname, "../../web");
 const require = createRequire(import.meta.url);
-const { handler: policyHandler } = require("./netlify/functions/policy.js");
+const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
 const POLL_INTERVAL_MS = 3000;
 const WALLED_GARDEN_TTL_MS = 60000;
@@ -21,9 +22,40 @@ const QOS_POLICY_NAME = "StudyShield_Self_QoS";
 
 const GLOBAL_V6_START = 0x2000n << 112n;
 const GLOBAL_V6_END = (0x4000n << 112n) - 1n;
+const ENV_LOCAL_PATH = path.resolve(__dirname, "../../.env.local");
+
+function loadEnvLocalFile() {
+  if (!fs.existsSync(ENV_LOCAL_PATH)) return;
+  try {
+    const raw = fs.readFileSync(ENV_LOCAL_PATH, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIdx = trimmed.indexOf("=");
+      if (eqIdx <= 0) continue;
+      const key = trimmed.slice(0, eqIdx).trim();
+      let val = trimmed.slice(eqIdx + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && !(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {}
+}
+
+function isPlaceholderKey(val) {
+  if (!val) return true;
+  if (/^<.*>$/.test(val)) return true;
+  if (val.includes("YOUR_SUPABASE_SERVICE_KEY")) return true;
+  return false;
+}
+
+loadEnvLocalFile();
 
 const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
-const supabaseKey = process.env.SUPABASE_SERVICE_KEY || "";
+const supabaseKey = (process.env.SUPABASE_SERVICE_KEY || "").trim();
 const isCheckMode = process.argv.includes("--check");
 const isServeOnly = process.argv.includes("--serve-only");
 const isTestCidr = process.argv.includes("--test-cidr");
@@ -308,9 +340,10 @@ if (isTestCidr) {
   runCidrSelfTest();
 }
 
-if (!isServeOnly && !supabaseKey) {
-  console.error("ERROR: Missing SUPABASE_SERVICE_KEY environment variable.");
-  console.error('PowerShell: $env:SUPABASE_SERVICE_KEY="sb_secret_..."; node gateway-agent-win.mjs --check');
+if (!isServeOnly && isPlaceholderKey(supabaseKey)) {
+  console.error("ERROR: Missing or placeholder SUPABASE_SERVICE_KEY environment variable.");
+  console.error(`Save it in ${ENV_LOCAL_PATH} or run in PowerShell:`);
+  console.error('  $env:SUPABASE_SERVICE_KEY="sb_secret_..."; node gateway-agent-win.mjs --check');
   process.exit(1);
 }
 
@@ -437,7 +470,7 @@ function readRequestBody(req) {
 }
 
 function serveLocalFile(res, filename, contentType) {
-  const filePath = path.join(__dirname, filename);
+  const filePath = path.join(WEB_DIR, filename);
   const content = fs.readFileSync(filePath, "utf8");
   res.writeHead(200, { "Content-Type": contentType });
   res.end(content);
@@ -680,9 +713,17 @@ async function syncGateway() {
     ).catch(() => null);
 
     const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error(`[Supabase Auth Error] HTTP ${res.status}: ${errText || res.statusText} — check SUPABASE_SERVICE_KEY!`);
+      return;
+    }
     const devices = await res.json();
     await syncDnsCacheIfUnblocksChanged(unblocksPromise);
-    if (!Array.isArray(devices)) return;
+    if (!Array.isArray(devices)) {
+      console.error("[Supabase Error] Unexpected registered_devices response:", devices);
+      return;
+    }
 
     let selfPolicy = null;
 

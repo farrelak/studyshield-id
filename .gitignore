@@ -1,2 +1,5 @@
 .netlify/
 .DS_Store
+.env.local
+gateway/mac/certs/
+docs/

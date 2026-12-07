@@ -13,12 +13,13 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-if (-not $env:SUPABASE_SERVICE_KEY) {
+$envLocal = Join-Path $PSScriptRoot "..\..\.env.local"
+if (-not $env:SUPABASE_SERVICE_KEY -and -not (Test-Path $envLocal)) {
   $env:SUPABASE_SERVICE_KEY = (Read-Host "Paste SUPABASE_SERVICE_KEY").Trim()
 }
 
-if (-not $env:SUPABASE_SERVICE_KEY) {
-  Write-Host "ERROR: SUPABASE_SERVICE_KEY is required." -ForegroundColor Red
+if (-not $env:SUPABASE_SERVICE_KEY -and -not (Test-Path $envLocal)) {
+  Write-Host "ERROR: SUPABASE_SERVICE_KEY is required (or save it in .env.local)." -ForegroundColor Red
   exit 1
 }
 

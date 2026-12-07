@@ -1,0 +1,5 @@
+docs/
+gateway/
+database/
+.env.local
+gateway/mac/certs/

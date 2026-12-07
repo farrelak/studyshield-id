@@ -458,12 +458,17 @@
 
       <hr class="divider" />
 
+      <div id="captiveNotice" class="info-box hidden">
+        <strong>Connected to StudyShield Wi-Fi</strong> — your device is not registered yet. Submit your Student ID (NIM) and hardware MAC below to unlock full internet access.
+      </div>
+
       <div class="info-box">
         <strong>Easiest way (on the dorm Wi-Fi):</strong> open <a href="http://192.168.2.1:8787/" target="_blank">http://192.168.2.1:8787</a>. The gateway reads your real MAC for you, so you cannot mistype it.<br /><br />
         <strong>Or find your Wi-Fi MAC Address manually:</strong><br />
         • <strong>macOS:</strong> System Settings → Wi-Fi → Details → Hardware MAC Address<br />
         • <strong>Windows:</strong> Settings → Network & Internet → Wi-Fi → Hardware properties (Physical address)<br />
-        • <strong>iOS / Android:</strong> Wi-Fi Settings → Tap connected network → Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC
+        • <strong>iOS / Android:</strong> Wi-Fi Settings → Tap connected network → Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC<br /><br />
+        <strong>For seamless HTTPS block-page redirects (no browser extension):</strong> install the one-time StudyShield Campus Root CA from <a href="http://192.168.2.1:8787/ca.crt" target="_blank">http://192.168.2.1:8787/ca.crt</a>.
       </div>
 
       <section class="ticket-box">
@@ -648,44 +653,74 @@
       return `NAC-${y}${m}${d}-${rand}`;
     }
 
+    async function fetchJsonWithTimeout(url, ms) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      try {
+        const res = await fetch(url, { signal: ctrl.signal, cache: "no-store" });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch (e) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function detectRealNetworkTelemetry() {
       const targetEl = document.getElementById("diagClientIp");
       let localIp = null;
+      let detectedGateway = null;
       let publicIp = null;
 
-      try {
-        localIp = await new Promise((resolve) => {
-          const RTCPeer = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-          if (!RTCPeer) return resolve(null);
-          const pc = new RTCPeer({ iceServers: [] });
-          pc.createDataChannel("");
-          pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => resolve(null));
-          const timeout = setTimeout(() => { pc.close(); resolve(null); }, 1500);
-          pc.onicecandidate = (event) => {
-            if (!event || !event.candidate || !event.candidate.candidate) return;
-            const match = event.candidate.candidate.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
-            if (match && !match[1].startsWith("127.")) {
-              clearTimeout(timeout);
-              pc.close();
-              resolve(match[1]);
+      const host = window.location.hostname;
+      if (/^(192\.168\.|10\.|localhost$|127\.0\.0\.1$)/.test(host)) {
+        const who = await fetchJsonWithTimeout("/api/whoami", 1500);
+        if (who && who.ok) {
+          if (who.ip && who.ip !== "127.0.0.1" && who.ip !== "::1") localIp = who.ip;
+          if (who.gatewayIp) detectedGateway = who.gatewayIp;
+          if (who.mac) {
+            const macEl = document.getElementById("macAddressInput");
+            if (macEl && !macEl.value) {
+              macEl.value = who.mac;
+              handleMacTyping(macEl);
             }
-          };
-        });
-      } catch (e) { localIp = null; }
+          }
+        }
+      }
 
-      try {
-        const res = await fetch("https://api64.ipify.org?format=json");
-        const data = await res.json();
-        if (data && data.ip) publicIp = data.ip;
-      } catch (e) { publicIp = null; }
+      if (!localIp) {
+        try {
+          localIp = await new Promise((resolve) => {
+            const RTCPeer = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+            if (!RTCPeer) return resolve(null);
+            const pc = new RTCPeer({ iceServers: [] });
+            pc.createDataChannel("");
+            pc.createOffer().then((offer) => pc.setLocalDescription(offer)).catch(() => resolve(null));
+            const timeout = setTimeout(() => { pc.close(); resolve(null); }, 1500);
+            pc.onicecandidate = (event) => {
+              if (!event || !event.candidate || !event.candidate.candidate) return;
+              const match = event.candidate.candidate.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
+              if (match && !match[1].startsWith("127.")) {
+                clearTimeout(timeout);
+                pc.close();
+                resolve(match[1]);
+              }
+            };
+          });
+        } catch (e) { localIp = null; }
+      }
+
+      const ipData = await fetchJsonWithTimeout("https://api64.ipify.org?format=json", 2000);
+      if (ipData && ipData.ip) publicIp = ipData.ip;
 
       if (localIp && publicIp && localIp !== publicIp) {
         const octets = localIp.split(".");
-        const gateway = octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1";
+        const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
         targetEl.textContent = `${localIp} / GW ${gateway} · WAN ${publicIp}`;
       } else if (localIp) {
         const octets = localIp.split(".");
-        const gateway = octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1";
+        const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
         targetEl.textContent = `${localIp} / ${gateway} (Dorm-Gateway)`;
       } else if (publicIp) {
         targetEl.textContent = `${publicIp} / NAT-GW (Dorm-Gateway)`;
@@ -1171,6 +1206,24 @@
       renderTargetContext(cleaned, fullUrl);
     } else {
       renderTargetContext("");
+    }
+
+    const queryMac = params.get("mac");
+    if (queryMac) {
+      const macInputEl = document.getElementById("macAddressInput");
+      macInputEl.value = queryMac;
+      handleMacTyping(macInputEl);
+    }
+
+    if (params.get("captive") === "1") {
+      document.getElementById("captiveNotice").classList.remove("hidden");
+    }
+
+    const queryTab = (params.get("tab") || "").toLowerCase().trim();
+    if (queryTab === "mac" || queryTab === "register") {
+      switchPortalTab("mac");
+    } else if (queryTab === "quota") {
+      switchPortalTab("quota");
     }
   </script>
 </body>

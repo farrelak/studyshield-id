@@ -52,6 +52,60 @@ create table if not exists registered_devices (
   updated_at timestamptz default now()
 );
 
+alter table registered_devices add column if not exists tether_suspected boolean default false;
+alter table registered_devices add column if not exists tether_policy text default 'allow';
+alter table registered_devices add column if not exists last_seen timestamptz;
+
+create or replace function devices_by_nim(p_nim text)
+returns table (
+  id uuid,
+  student_id text,
+  device_name text,
+  mac_address text,
+  status text,
+  speed_limit_mbps numeric,
+  quota_mb numeric,
+  used_mb numeric,
+  is_throttled boolean,
+  last_ip text
+)
+language sql
+security definer
+as $$
+  select
+    id,
+    student_id,
+    device_name,
+    mac_address,
+    status,
+    speed_limit_mbps,
+    quota_mb,
+    used_mb,
+    is_throttled,
+    last_ip
+  from registered_devices
+  where student_id = p_nim
+  order by created_at asc;
+$$;
+
+create or replace function device_status(p_mac text)
+returns table (
+  status text,
+  speed_limit_mbps numeric,
+  quota_mb numeric
+)
+language sql
+security definer
+as $$
+  select
+    status,
+    speed_limit_mbps,
+    quota_mb
+  from registered_devices
+  where upper(mac_address) = upper(p_mac)
+  limit 1;
+$$;
+
 -- Enable open read/write for live multi-device testing
 alter table unblock_requests enable row level security;
 drop policy if exists "Public access unblock_requests" on unblock_requests;

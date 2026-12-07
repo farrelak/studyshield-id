@@ -1,5 +1,5 @@
 [build]
-  publish = "."
+  publish = "web"
   functions = "netlify/functions"
 
 [[redirects]]
