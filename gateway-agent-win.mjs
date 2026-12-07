@@ -14,8 +14,13 @@ const { handler: policyHandler } = require("./netlify/functions/policy.js");
 const POLL_INTERVAL_MS = 3000;
 const WALLED_GARDEN_TTL_MS = 60000;
 const PORTAL_URL = "https://studyshield-id.netlify.app";
-const FW_RULE_NAME = "StudyShield_Block_Self";
+const FW_RULE_PREFIX = "StudyShield_Block_Self_";
+const FW_RULE_V4 = `${FW_RULE_PREFIX}V4`;
+const FW_RULE_V6 = `${FW_RULE_PREFIX}V6`;
 const QOS_POLICY_NAME = "StudyShield_Self_QoS";
+
+const GLOBAL_V6_START = 0x2000n << 112n;
+const GLOBAL_V6_END = (0x4000n << 112n) - 1n;
 
 const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
 const supabaseKey = process.env.SUPABASE_SERVICE_KEY || "";
@@ -33,7 +38,7 @@ function normalizeMac(mac) {
     .join(":");
 }
 
-// --- Pure JS IPv4 CIDR Complement Builder (for Windows Firewall Walled Garden) ---
+// --- Pure JS IPv4 CIDR Complement Builder ---
 function ipv4ToUint32(ip) {
   const parts = String(ip || "").trim().split(".");
   if (parts.length !== 4) return null;
@@ -117,8 +122,129 @@ function buildIpv4ComplementCidrs(excludeList) {
   return { cidrs, mergedExcludes: merged };
 }
 
+// --- Pure JS IPv6 CIDR Complement Builder (over global unicast 2000::/3) ---
+function ipv6ToBigInt(ip) {
+  const clean = String(ip || "").trim().split("%")[0];
+  if (!clean || !clean.includes(":")) return null;
+  const parts = clean.split("::");
+  if (parts.length > 2) return null;
+
+  let groups;
+  if (parts.length === 2) {
+    const left = parts[0] ? parts[0].split(":") : [];
+    const right = parts[1] ? parts[1].split(":") : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    groups = [...left, ...Array(missing).fill("0"), ...right];
+  } else {
+    groups = clean.split(":");
+    if (groups.length !== 8) return null;
+  }
+
+  let res = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
+    res = (res << 16n) | BigInt(parseInt(g, 16));
+  }
+  return res;
+}
+
+function bigIntToIpv6(num) {
+  const groups = [];
+  for (let i = 7; i >= 0; i--) {
+    groups.push(((num >> BigInt(i * 16)) & 0xffffn).toString(16));
+  }
+  let bestStart = -1;
+  let bestLen = 0;
+  let curStart = -1;
+  let curLen = 0;
+  for (let i = 0; i < 8; i++) {
+    if (groups[i] === "0") {
+      if (curStart === -1) curStart = i;
+      curLen++;
+      if (curLen > bestLen) {
+        bestStart = curStart;
+        bestLen = curLen;
+      }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+  if (bestLen < 2) return groups.join(":");
+  const left = groups.slice(0, bestStart).join(":");
+  const right = groups.slice(bestStart + bestLen).join(":");
+  return `${left}::${right}`;
+}
+
+function parseIpv6CidrRange(entry) {
+  const raw = String(entry || "").trim();
+  if (!raw || !raw.includes(":")) return null;
+  const [ipPart, prefixPart] = raw.split("/");
+  const ipBig = ipv6ToBigInt(ipPart);
+  if (ipBig === null) return null;
+  const prefix = prefixPart === undefined ? 128 : Number(prefixPart);
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null;
+  const shift = BigInt(128 - prefix);
+  const blockSize = 1n << shift;
+  const start = (ipBig >> shift) << shift;
+  const end = start + blockSize - 1n;
+  if (end < GLOBAL_V6_START || start > GLOBAL_V6_END) return null;
+  return [start < GLOBAL_V6_START ? GLOBAL_V6_START : start, end > GLOBAL_V6_END ? GLOBAL_V6_END : end];
+}
+
+function buildIpv6ComplementCidrs(excludeList) {
+  const ranges = [];
+  for (const entry of excludeList) {
+    const r = parseIpv6CidrRange(entry);
+    if (r) ranges.push(r);
+  }
+  ranges.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+
+  const merged = [];
+  for (const r of ranges) {
+    if (!merged.length || r[0] > merged[merged.length - 1][1] + 1n) {
+      merged.push([r[0], r[1]]);
+    } else if (r[1] > merged[merged.length - 1][1]) {
+      merged[merged.length - 1][1] = r[1];
+    }
+  }
+
+  const allowedGaps = [];
+  let cursor = GLOBAL_V6_START;
+  for (const [exStart, exEnd] of merged) {
+    if (cursor < exStart) {
+      allowedGaps.push([cursor, exStart - 1n]);
+    }
+    if (exEnd + 1n > cursor) cursor = exEnd + 1n;
+  }
+  if (cursor <= GLOBAL_V6_END) {
+    allowedGaps.push([cursor, GLOBAL_V6_END]);
+  }
+
+  const cidrs = [];
+  for (const [gapStart, gapEnd] of allowedGaps) {
+    let lo = gapStart;
+    while (lo <= gapEnd) {
+      let maxK = 0;
+      for (let k = 125; k >= 0; k--) {
+        const size = 1n << BigInt(k);
+        if ((lo & (size - 1n)) === 0n && lo + size - 1n <= gapEnd) {
+          maxK = k;
+          break;
+        }
+      }
+      const size = 1n << BigInt(maxK);
+      cidrs.push(`${bigIntToIpv6(lo)}/${128 - maxK}`);
+      lo += size;
+    }
+  }
+  return { cidrs, mergedExcludes: merged };
+}
+
 function runCidrSelfTest() {
-  const excludes = [
+  // 1. IPv4 test
+  const v4Excludes = [
     "127.0.0.0/8",
     "169.254.0.0/16",
     "224.0.0.0/4",
@@ -128,36 +254,53 @@ function runCidrSelfTest() {
     "192.168.1.1",
     "104.18.0.1"
   ];
-  const { cidrs, mergedExcludes } = buildIpv4ComplementCidrs(excludes);
-  const compRanges = cidrs.map(parseCidrRange);
-  let totalComp = 0;
-  for (let i = 0; i < compRanges.length; i++) {
-    const [s, e] = compRanges[i];
-    totalComp += e - s + 1;
-    if (i > 0 && compRanges[i - 1][1] >= s) {
-      throw new Error(`Overlapping complement ranges at index ${i}`);
-    }
+  const { cidrs: v4Cidrs, mergedExcludes: v4Ex } = buildIpv4ComplementCidrs(v4Excludes);
+  const v4CompRanges = v4Cidrs.map(parseCidrRange);
+  let totalV4Comp = 0;
+  for (let i = 0; i < v4CompRanges.length; i++) {
+    const [s, e] = v4CompRanges[i];
+    totalV4Comp += e - s + 1;
+    if (i > 0 && v4CompRanges[i - 1][1] >= s) throw new Error(`Overlapping IPv4 complement at ${i}`);
   }
-  let totalEx = 0;
-  for (const [s, e] of mergedExcludes) totalEx += e - s + 1;
-  if (totalComp + totalEx !== 2 ** 32) {
-    throw new Error(`IPv4 space mismatch: ${totalComp} + ${totalEx} != ${2 ** 32}`);
-  }
-  const inRanges = (ip, list) => {
+  let totalV4Ex = 0;
+  for (const [s, e] of v4Ex) totalV4Ex += e - s + 1;
+  if (totalV4Comp + totalV4Ex !== 2 ** 32) throw new Error("IPv4 space coverage mismatch");
+  const inV4 = (ip) => {
     const n = ipv4ToUint32(ip);
-    return list.some(([s, e]) => n >= s && n <= e);
+    return v4CompRanges.some(([s, e]) => n >= s && n <= e);
   };
-  for (const shouldExclude of ["127.0.0.1", "45.90.28.5", "192.168.1.1", "104.18.0.1", "224.0.0.251"]) {
-    if (inRanges(shouldExclude, compRanges)) {
-      throw new Error(`Excluded IP ${shouldExclude} leaked into block list`);
-    }
+  for (const ex of ["127.0.0.1", "45.90.28.5", "192.168.1.1", "104.18.0.1", "224.0.0.251"]) {
+    if (inV4(ex)) throw new Error(`Excluded IPv4 ${ex} leaked`);
   }
-  for (const shouldBlock of ["1.1.1.1", "8.8.8.8", "93.184.216.34", "192.168.1.50"]) {
-    if (!inRanges(shouldBlock, compRanges)) {
-      throw new Error(`Regular IP ${shouldBlock} missing from block list`);
-    }
+  for (const blk of ["1.1.1.1", "8.8.8.8", "93.184.216.34", "192.168.1.50"]) {
+    if (!inV4(blk)) throw new Error(`Regular IPv4 ${blk} missing`);
   }
-  console.log(`CIDR_SELF_TEST_OK (${cidrs.length} complement CIDRs covering ${totalComp} IPs)`);
+  console.log(`IPV4_CIDR_OK (${v4Cidrs.length} CIDRs covering ${totalV4Comp} IPs)`);
+
+  // 2. IPv6 test
+  const v6Excludes = ["2a07:a8c0::/32", "2a07:a8c1::/32", "2606:4700::6812:1234"];
+  const { cidrs: v6Cidrs, mergedExcludes: v6Ex } = buildIpv6ComplementCidrs(v6Excludes);
+  const v6CompRanges = v6Cidrs.map(parseIpv6CidrRange);
+  let totalV6Comp = 0n;
+  for (let i = 0; i < v6CompRanges.length; i++) {
+    const [s, e] = v6CompRanges[i];
+    totalV6Comp += e - s + 1n;
+    if (i > 0 && v6CompRanges[i - 1][1] >= s) throw new Error(`Overlapping IPv6 complement at ${i}`);
+  }
+  let totalV6Ex = 0n;
+  for (const [s, e] of v6Ex) totalV6Ex += e - s + 1n;
+  if (totalV6Comp + totalV6Ex !== 1n << 125n) throw new Error("IPv6 2000::/3 coverage mismatch");
+  const inV6 = (ip) => {
+    const n = ipv6ToBigInt(ip);
+    return v6CompRanges.some(([s, e]) => n >= s && n <= e);
+  };
+  for (const ex of ["2a07:a8c0::1", "2a07:a8c1::ff", "2606:4700::6812:1234"]) {
+    if (inV6(ex)) throw new Error(`Excluded IPv6 ${ex} leaked`);
+  }
+  for (const blk of ["2001:4860:4860::8888", "2607:f8b0:4005:80b::200e"]) {
+    if (!inV6(blk)) throw new Error(`Regular IPv6 ${blk} missing`);
+  }
+  console.log(`IPV6_CIDR_OK (${v6Cidrs.length} CIDRs over 2000::/3)`);
   process.exit(0);
 }
 
@@ -185,79 +328,81 @@ function runPs(script) {
   }).trim();
 }
 
-function detectWindowsSelfAdapter() {
+function readWindowsSnapshot() {
   try {
     const raw = runPs(`
-      $r = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric, InterfaceMetric | Select-Object -First 1
-      if ($r) {
-        $a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue
-        $ip = Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
-        [PSCustomObject]@{ name=$a.Name; mac=$a.MacAddress; ip=$ip.IPAddress; gw=$r.NextHop } | ConvertTo-Json -Compress
+      $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+      $fwEnabled = (@(Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { $_.Enabled }).Count -gt 0)
+      $routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue
+      $best = $null
+      $bestScore = [int]::MaxValue
+      foreach ($r in $routes) {
+        $a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+        if (-not $a) { continue }
+        $score = [int]$r.RouteMetric + [int]$r.InterfaceMetric
+        if ($score -lt $bestScore) {
+          $bestScore = $score
+          $best = @{ r = $r; a = $a }
+        }
       }
-    `);
-    if (!raw) return { name: null, ip: null, mac: null, gateway: null };
-    const parsed = JSON.parse(raw);
-    return {
-      name: parsed.name || null,
-      ip: parsed.ip || null,
-      mac: parsed.mac ? normalizeMac(parsed.mac) : null,
-      gateway: parsed.gw || null
-    };
-  } catch {
-    return { name: null, ip: null, mac: null, gateway: null };
-  }
-}
-
-function readAdapterBytes(adapterName) {
-  if (!adapterName) return null;
-  try {
-    const safeName = adapterName.replace(/'/g, "''");
-    const raw = runPs(`
-      $s = Get-NetAdapterStatistics -Name '${safeName}' -ErrorAction SilentlyContinue
-      if ($s) { [Console]::WriteLine([string]([double]$s.ReceivedBytes + [double]$s.SentBytes)) }
-    `);
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-function readHotspotClientsWin() {
-  const macToIp = new Map();
-  const ipToMac = new Map();
-  try {
-    const raw = runPs(`
-      $rows = Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+      $adapterObj = $null
+      $bytes = $null
+      if ($best) {
+        $ip = Get-NetIPAddress -InterfaceIndex $best.a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
+        $stats = Get-NetAdapterStatistics -Name $best.a.Name -ErrorAction SilentlyContinue
+        if ($stats) { $bytes = [double]$stats.ReceivedBytes + [double]$stats.SentBytes }
+        $adapterObj = @{ name = $best.a.Name; mac = $best.a.MacAddress; ip = $ip.IPAddress; gw = $best.r.NextHop }
+      }
+      $hotspot = @(Get-NetNeighbor -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -like '192.168.137.*' -and $_.IPAddress -ne '192.168.137.1' -and $_.State -ne 'Unreachable' -and $_.State -ne 'Incomplete' } |
-        Select-Object IPAddress, LinkLayerAddress
-      if ($rows) { $rows | ConvertTo-Json -Compress }
+        ForEach-Object { @{ ip = $_.IPAddress; mac = $_.LinkLayerAddress } })
+      [PSCustomObject]@{ isAdmin = $isAdmin; fwEnabled = $fwEnabled; adapter = $adapterObj; bytes = $bytes; hotspot = $hotspot } | ConvertTo-Json -Depth 4 -Compress
     `);
-    if (!raw) return { macToIp, ipToMac };
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : [parsed];
-    for (const item of list) {
-      if (item && item.IPAddress && item.LinkLayerAddress) {
-        const ip = String(item.IPAddress).trim();
-        const mac = normalizeMac(item.LinkLayerAddress);
+    if (!raw) {
+      return { isAdmin: false, fwEnabled: true, adapter: { name: null, ip: null, mac: null, gateway: null }, bytes: null, macToIp: new Map(), ipToMac: new Map() };
+    }
+    const data = JSON.parse(raw);
+    const ad = data.adapter || {};
+    const macToIp = new Map();
+    const ipToMac = new Map();
+    const hsList = Array.isArray(data.hotspot) ? data.hotspot : data.hotspot ? [data.hotspot] : [];
+    for (const h of hsList) {
+      if (h && h.ip && h.mac) {
+        const ip = String(h.ip).trim();
+        const mac = normalizeMac(h.mac);
         if (mac) {
           macToIp.set(mac, ip);
           ipToMac.set(ip, mac);
         }
       }
     }
-  } catch {}
-  return { macToIp, ipToMac };
+    return {
+      isAdmin: Boolean(data.isAdmin),
+      fwEnabled: Boolean(data.fwEnabled),
+      adapter: {
+        name: ad.name || null,
+        ip: ad.ip || null,
+        mac: ad.mac ? normalizeMac(ad.mac) : null,
+        gateway: ad.gw || null
+      },
+      bytes: typeof data.bytes === "number" && Number.isFinite(data.bytes) ? data.bytes : null,
+      macToIp,
+      ipToMac
+    };
+  } catch {
+    return { isAdmin: false, fwEnabled: true, adapter: { name: null, ip: null, mac: null, gateway: null }, bytes: null, macToIp: new Map(), ipToMac: new Map() };
+  }
 }
 
 async function runCheck() {
-  const selfInfo = detectWindowsSelfAdapter();
-  const { macToIp } = readHotspotClientsWin();
+  const snap = readWindowsSnapshot();
   console.log("=== StudyShield Windows Gateway Diagnostic (--check) ===");
-  console.log(`Adapter    : ${selfInfo.name || "not detected"}`);
-  console.log(`Local IP   : ${selfInfo.ip || "none"} (GW: ${selfInfo.gateway || "none"})`);
-  console.log(`MAC Addr   : ${selfInfo.mac || "none"}`);
-  console.log(`Hotspot ARP: ${macToIp.size}`);
+  console.log(`Admin      : ${snap.isAdmin ? "YES" : "NO (Right-click PowerShell -> Run as administrator)"}`);
+  console.log(`Firewall   : ${snap.fwEnabled ? "ENABLED" : "DISABLED (Turn ON Windows Defender Firewall for NAC blocking)"}`);
+  console.log(`Adapter    : ${snap.adapter.name || "not detected"}`);
+  console.log(`Local IP   : ${snap.adapter.ip || "none"} (GW: ${snap.adapter.gateway || "none"})`);
+  console.log(`MAC Addr   : ${snap.adapter.mac || "none"}`);
+  console.log(`Hotspot ARP: ${snap.macToIp.size}`);
   console.log(`Supabase   : ${supabaseUrl}`);
 
   try {
@@ -274,8 +419,8 @@ async function runCheck() {
     console.error(`Supabase   : CONNECTION FAILED (${err.message})`);
     process.exit(1);
   }
-  console.log("Status     : READY");
-  process.exit(0);
+  console.log(`Status     : ${snap.isAdmin ? "READY" : "NEEDS ADMIN POWERSHELL"}`);
+  process.exit(snap.isAdmin ? 0 : 1);
 }
 
 if (isCheckMode) {
@@ -317,13 +462,12 @@ function startLocalPortalServer() {
 
       if (req.method === "GET" && pathname === "/") {
         const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
-        const selfInfo = detectWindowsSelfAdapter();
-        const { ipToMac } = readHotspotClientsWin();
-        const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === selfInfo.ip;
+        const snap = readWindowsSnapshot();
+        const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
         const detectedMac = isLocal
-          ? selfInfo.mac || "Unable to read adapter MAC"
-          : ipToMac.get(rawIp) || "Not found in Neighbor cache (turn off Random hardware addresses)";
-        const displayIp = isLocal ? selfInfo.ip || rawIp : rawIp;
+          ? snap.adapter.mac || "Unable to read adapter MAC"
+          : snap.ipToMac.get(rawIp) || "Not found in Neighbor cache (turn off Random hardware addresses)";
+        const displayIp = isLocal ? snap.adapter.ip || rawIp : rawIp;
 
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
         res.end(`<!DOCTYPE html>
@@ -414,14 +558,16 @@ const cachedWalledGardenIps = new Set([
   "224.0.0.0/4",
   "255.255.255.255/32",
   "45.90.28.0/24",
-  "45.90.30.0/24"
+  "45.90.30.0/24",
+  "2a07:a8c0::/32",
+  "2a07:a8c1::/32"
 ]);
 let lastWalledGardenResolveAt = 0;
 
 async function resolveWalledGardenIps(selfGateway = null) {
   if (selfGateway) cachedWalledGardenIps.add(selfGateway);
   const now = Date.now();
-  if (now - lastWalledGardenResolveAt < WALLED_GARDEN_TTL_MS && cachedWalledGardenIps.size > 6) {
+  if (now - lastWalledGardenResolveAt < WALLED_GARDEN_TTL_MS && cachedWalledGardenIps.size > 8) {
     return [...cachedWalledGardenIps].sort();
   }
 
@@ -437,6 +583,10 @@ async function resolveWalledGardenIps(selfGateway = null) {
       const records4 = await dns.resolve4(h);
       records4.forEach((ip) => cachedWalledGardenIps.add(ip));
     } catch {}
+    try {
+      const records6 = await dns.resolve6(h);
+      records6.forEach((ip) => cachedWalledGardenIps.add(ip));
+    } catch {}
   }
   lastWalledGardenResolveAt = now;
   return [...cachedWalledGardenIps].sort();
@@ -444,16 +594,22 @@ async function resolveWalledGardenIps(selfGateway = null) {
 
 function removeSelfBlockRule() {
   try {
-    execSync(`netsh advfirewall firewall delete rule name="${FW_RULE_NAME}"`, { stdio: "ignore", windowsHide: true });
+    runPs(`Remove-NetFirewallRule -DisplayName '${FW_RULE_PREFIX}*' -ErrorAction SilentlyContinue`);
   } catch {}
 }
 
-function applySelfBlockRule(cidrs) {
-  removeSelfBlockRule();
-  execSync(
-    `netsh advfirewall firewall add rule name="${FW_RULE_NAME}" dir=out action=block enable=yes profile=any remoteip=${cidrs.join(",")}`,
-    { stdio: "ignore", windowsHide: true }
-  );
+function applySelfBlockRule(v4Cidrs, v6Cidrs) {
+  const v4Array = v4Cidrs.map((c) => `'${c}'`).join(",");
+  const v6Array = v6Cidrs.map((c) => `'${c}'`).join(",");
+  runPs(`
+    Remove-NetFirewallRule -DisplayName '${FW_RULE_PREFIX}*' -ErrorAction SilentlyContinue
+    if (@(${v4Array}).Count -gt 0) {
+      New-NetFirewallRule -DisplayName '${FW_RULE_V4}' -Direction Outbound -Action Block -Enabled True -Profile Any -RemoteAddress @(${v4Array}) | Out-Null
+    }
+    if (@(${v6Array}).Count -gt 0) {
+      New-NetFirewallRule -DisplayName '${FW_RULE_V6}' -Direction Outbound -Action Block -Enabled True -Profile Any -RemoteAddress @(${v6Array}) | Out-Null
+    }
+  `);
 }
 
 let qosWarned = false;
@@ -479,6 +635,7 @@ function applySelfQosPolicy(speedMbps) {
   }
 }
 
+let isSyncing = false;
 let lastSeenAdapterBytes = null;
 let lastBlockSig = "";
 let lastQosRate = null;
@@ -509,133 +666,139 @@ async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
 }
 
 async function syncGateway() {
-  const selfInfo = detectWindowsSelfAdapter();
-  const currentBytes = readAdapterBytes(selfInfo.name);
-  const { macToIp } = readHotspotClientsWin();
+  if (isSyncing) return;
+  isSyncing = true;
+  try {
+    const snap = readWindowsSnapshot();
+    const selfInfo = snap.adapter;
+    const currentBytes = snap.bytes;
+    const macToIp = snap.macToIp;
 
-  const unblocksPromise = fetch(
-    `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
-    { headers: SB_HEADERS }
-  ).catch(() => null);
+    const unblocksPromise = fetch(
+      `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
+      { headers: SB_HEADERS }
+    ).catch(() => null);
 
-  const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
-  const devices = await res.json();
-  await syncDnsCacheIfUnblocksChanged(unblocksPromise);
-  if (!Array.isArray(devices)) return;
+    const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
+    const devices = await res.json();
+    await syncDnsCacheIfUnblocksChanged(unblocksPromise);
+    if (!Array.isArray(devices)) return;
 
-  let selfPolicy = null;
+    let selfPolicy = null;
 
-  for (const dev of devices) {
-    const mac = normalizeMac(dev.mac_address);
-    const isSelfDevice = Boolean(selfInfo.mac && selfInfo.ip && mac === selfInfo.mac);
-    const liveIp = isSelfDevice ? selfInfo.ip : (macToIp.get(mac) || null);
-    let usedMb = Number(dev.used_mb || 0);
-    const quotaMb = Number(dev.quota_mb || 3072);
-    let isThrottled = Boolean(dev.is_throttled);
-    let needsPatch = false;
-    const patch = {};
+    for (const dev of devices) {
+      const mac = normalizeMac(dev.mac_address);
+      const isSelfDevice = Boolean(selfInfo.mac && selfInfo.ip && mac === selfInfo.mac);
+      const liveIp = isSelfDevice ? selfInfo.ip : (macToIp.get(mac) || null);
+      let usedMb = Number(dev.used_mb || 0);
+      const quotaMb = Number(dev.quota_mb || 3072);
+      let isThrottled = Boolean(dev.is_throttled);
+      let needsPatch = false;
+      const patch = {};
 
-    if (liveIp && dev.last_ip !== liveIp) {
-      patch.last_ip = liveIp;
-      needsPatch = true;
-    } else if (!liveIp && dev.last_ip !== null) {
-      patch.last_ip = null;
-      needsPatch = true;
+      if (liveIp && dev.last_ip !== liveIp) {
+        patch.last_ip = liveIp;
+        needsPatch = true;
+      } else if (!liveIp && dev.last_ip !== null) {
+        patch.last_ip = null;
+        needsPatch = true;
+      }
+
+      if (isSelfDevice && currentBytes !== null) {
+        if (lastSeenAdapterBytes !== null) {
+          const deltaBytes = currentBytes >= lastSeenAdapterBytes ? currentBytes - lastSeenAdapterBytes : currentBytes;
+          if (deltaBytes > 0) {
+            usedMb = Number((usedMb + deltaBytes / (1024 * 1024)).toFixed(3));
+            patch.used_mb = usedMb;
+            needsPatch = true;
+          }
+        }
+        lastSeenAdapterBytes = currentBytes;
+      }
+
+      if (usedMb >= quotaMb && !isThrottled) {
+        isThrottled = true;
+        patch.is_throttled = true;
+        needsPatch = true;
+      } else if (usedMb < quotaMb && isThrottled) {
+        isThrottled = false;
+        patch.is_throttled = false;
+        needsPatch = true;
+      }
+
+      if (liveIp && Date.now() - (lastHeartbeatById.get(dev.id) || 0) >= 10000) {
+        needsPatch = true;
+      }
+
+      if (needsPatch) {
+        const nowIso = new Date().toISOString();
+        if (liveIp) {
+          patch.last_seen = nowIso;
+          lastHeartbeatById.set(dev.id, Date.now());
+        }
+        patch.updated_at = nowIso;
+        await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
+          method: "PATCH",
+          headers: SB_HEADERS,
+          body: JSON.stringify(patch)
+        });
+      }
+
+      if (isSelfDevice) {
+        const blockedByTether = Boolean(dev.tether_suspected) && dev.tether_policy === "block";
+        selfPolicy = {
+          mac,
+          ip: selfInfo.ip,
+          adapter: selfInfo.name,
+          status: dev.status,
+          blockedByTether,
+          speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
+          usedMb,
+          quotaMb
+        };
+      }
     }
 
-    if (isSelfDevice && currentBytes !== null) {
-      if (lastSeenAdapterBytes !== null) {
-        const deltaBytes = currentBytes >= lastSeenAdapterBytes ? currentBytes - lastSeenAdapterBytes : currentBytes;
-        if (deltaBytes > 0) {
-          usedMb = Number((usedMb + deltaBytes / (1024 * 1024)).toFixed(3));
-          patch.used_mb = usedMb;
-          needsPatch = true;
+    if (selfPolicy) {
+      const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
+      if (selfAllowedNow) {
+        if (lastBlockSig !== "") {
+          removeSelfBlockRule();
+          lastBlockSig = "";
+        }
+        if (lastQosRate !== selfPolicy.speedMbps) {
+          applySelfQosPolicy(selfPolicy.speedMbps);
+          lastQosRate = selfPolicy.speedMbps;
+        }
+      } else {
+        const wgList = await resolveWalledGardenIps(selfInfo.gateway);
+        const { cidrs: v4Cidrs } = buildIpv4ComplementCidrs(wgList);
+        const { cidrs: v6Cidrs } = buildIpv6ComplementCidrs(wgList);
+        const sig = `${v4Cidrs.join(",")}|${v6Cidrs.join(",")}`;
+        if (sig !== lastBlockSig) {
+          applySelfBlockRule(v4Cidrs, v6Cidrs);
+          lastBlockSig = sig;
         }
       }
-      lastSeenAdapterBytes = currentBytes;
-    }
-
-    if (usedMb >= quotaMb && !isThrottled) {
-      isThrottled = true;
-      patch.is_throttled = true;
-      needsPatch = true;
-    } else if (usedMb < quotaMb && isThrottled) {
-      isThrottled = false;
-      patch.is_throttled = false;
-      needsPatch = true;
-    }
-
-    if (liveIp && Date.now() - (lastHeartbeatById.get(dev.id) || 0) >= 10000) {
-      needsPatch = true;
-    }
-
-    if (needsPatch) {
-      const nowIso = new Date().toISOString();
-      if (liveIp) {
-        patch.last_seen = nowIso;
-        lastHeartbeatById.set(dev.id, Date.now());
-      }
-      patch.updated_at = nowIso;
-      await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
-        method: "PATCH",
-        headers: SB_HEADERS,
-        body: JSON.stringify(patch)
-      });
-    }
-
-    if (isSelfDevice) {
-      const blockedByTether = Boolean(dev.tether_suspected) && dev.tether_policy === "block";
-      selfPolicy = {
-        mac,
-        ip: selfInfo.ip,
-        adapter: selfInfo.name,
-        status: dev.status,
-        blockedByTether,
-        speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
-        usedMb,
-        quotaMb
-      };
-    }
-  }
-
-  if (selfPolicy) {
-    const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
-    if (selfAllowedNow) {
-      if (lastBlockSig !== "") {
-        removeSelfBlockRule();
-        lastBlockSig = "";
-      }
-      if (lastQosRate !== selfPolicy.speedMbps) {
-        applySelfQosPolicy(selfPolicy.speedMbps);
-        lastQosRate = selfPolicy.speedMbps;
-      }
-    } else {
-      const wgList = await resolveWalledGardenIps(selfInfo.gateway);
-      const { cidrs } = buildIpv4ComplementCidrs(wgList);
-      const sig = cidrs.join(",");
-      if (sig !== lastBlockSig) {
-        applySelfBlockRule(cidrs);
-        lastBlockSig = sig;
-      }
-    }
-  } else {
-    if (lastBlockSig !== "") {
+    } else if (lastBlockSig !== "") {
       removeSelfBlockRule();
       lastBlockSig = "";
     }
-  }
 
-  if (selfPolicy) {
-    const allowed = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
-    console.log(
-      `[${new Date().toLocaleTimeString()}] WIN(${selfPolicy.adapter}): ${selfPolicy.ip} (${selfPolicy.mac}) -> ${
-        allowed ? `${selfPolicy.speedMbps} Mbps` : `BLOCKED (${selfPolicy.status})`
-      } [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB]`
-    );
-  } else {
-    console.log(
-      `[${new Date().toLocaleTimeString()}] WIN(${selfInfo.name || "?"}): ${selfInfo.ip || "?"} (${selfInfo.mac || "no MAC"}) — NOT REGISTERED YET (register at ${PORTAL_URL})`
-    );
+    if (selfPolicy) {
+      const allowed = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
+      console.log(
+        `[${new Date().toLocaleTimeString()}] WIN(${selfPolicy.adapter}): ${selfPolicy.ip} (${selfPolicy.mac}) -> ${
+          allowed ? `${selfPolicy.speedMbps} Mbps` : `BLOCKED (${selfPolicy.status})`
+        } [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB]`
+      );
+    } else {
+      console.log(
+        `[${new Date().toLocaleTimeString()}] WIN(${selfInfo.name || "?"}): ${selfInfo.ip || "?"} (${selfInfo.mac || "no MAC"}) — NOT REGISTERED YET (register at ${PORTAL_URL})`
+      );
+    }
+  } finally {
+    isSyncing = false;
   }
 }
 
@@ -653,8 +816,17 @@ if (isServeOnly) {
   startLocalPortalServer();
 } else {
   console.log("=== StudyShield Real-Time Windows Gateway Agent ===");
-  const initInfo = detectWindowsSelfAdapter();
-  console.log(`Detected Adapter : ${initInfo.name || "unknown"} | IP: ${initInfo.ip || "none"} | MAC: ${initInfo.mac || "unknown"}`);
+  const initSnap = readWindowsSnapshot();
+  if (!initSnap.isAdmin) {
+    console.error("ERROR: Must run PowerShell as Administrator so Windows Firewall rules can be enforced.");
+    console.error("Right-click Windows PowerShell -> Run as administrator, then run again.");
+    process.exit(1);
+  }
+  if (!initSnap.fwEnabled) {
+    console.warn("WARNING: Windows Defender Firewall is currently OFF. Turn it ON for MAC NAC blocking to take effect.");
+  }
+  removeSelfBlockRule();
+  console.log(`Detected Adapter : ${initSnap.adapter.name || "unknown"} | IP: ${initSnap.adapter.ip || "none"} | MAC: ${initSnap.adapter.mac || "unknown"}`);
   startLocalPortalServer();
   setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
   syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
