@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import dgram from "node:dgram";
 import fs from "node:fs";
@@ -28,6 +28,7 @@ import {
   findOpenSslBinary,
   startHttpsRedirectServer
 } from "../mac/https-redirector.mjs";
+import { DOH_BLOCK_IPS } from "../mac/pf-firewall.mjs";
 import {
   DEFAULT_NEXTDNS_PROFILE_ID,
   DEFAULT_SUPABASE_URL,
@@ -44,6 +45,7 @@ import { buildIpv4ComplementCidrs, buildIpv6ComplementCidrs, runCidrSelfTest } f
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../../web");
+const DIVERT_SCRIPT_PATH = path.join(__dirname, "hotspot-divert.py");
 const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
@@ -56,6 +58,7 @@ const FW_RULE_V6 = `${FW_RULE_PREFIX}V6`;
 const FW_INBOUND_PREFIX = "StudyShield_Inbound_Hotspot_";
 const QOS_POLICY_NAME = "StudyShield_Self_QoS";
 const DNS_BACKUP_PATH = path.join(os.tmpdir(), "studyshield-win-dns-backup.json");
+const DIVERT_STATE_PATH = path.join(os.tmpdir(), "studyshield-win-divert-state.json");
 
 loadEnvLocalFile();
 
@@ -66,7 +69,9 @@ const isTestCidr = process.argv.includes("--test-cidr");
 const isTestHotspot = process.argv.includes("--test-hotspot");
 const isDnsOnlyMode = process.argv.includes("--dns-only");
 const isRestoreDnsMode = process.argv.includes("--restore-dns");
-const enableHttpsRedirect = !process.argv.includes("--no-https-redirect");
+// Default to ZERO-certificate mode on Windows so phones never see untrusted cert warnings;
+// opt in with --https-redirect if you install StudyShield Campus Root CA on client devices.
+const enableHttpsRedirect = process.argv.includes("--https-redirect");
 
 if (isTestCidr) {
   runCidrSelfTest();
@@ -87,6 +92,31 @@ function runPs(script) {
 
 function psEscape(str) {
   return String(str || "").replace(/'/g, "''");
+}
+
+function pemCertToDer(pemText) {
+  const b64 = String(pemText || "")
+    .replace(/-----BEGIN CERTIFICATE-----/g, "")
+    .replace(/-----END CERTIFICATE-----/g, "")
+    .replace(/\s+/g, "");
+  return Buffer.from(b64, "base64");
+}
+
+let cachedPythonPydivert = undefined;
+function findPythonWithPydivert() {
+  if (cachedPythonPydivert !== undefined) return cachedPythonPydivert;
+  const candidates = process.platform === "win32"
+    ? [["python", []], ["py", ["-3"]], ["python3", []]]
+    : [["python3", []], ["python", []]];
+  for (const [cmd, prefix] of candidates) {
+    try {
+      execFileSync(cmd, [...prefix, "-c", "import pydivert"], { stdio: "ignore", windowsHide: true });
+      cachedPythonPydivert = { cmd, prefix };
+      return cachedPythonPydivert;
+    } catch {}
+  }
+  cachedPythonPydivert = null;
+  return null;
 }
 
 function restoreHostDnsFromBackup({ verbose = false } = {}) {
@@ -138,6 +168,7 @@ if (isRestoreDnsMode) {
   removeInboundHotspotRules();
   removeSelfBlockRule();
   removeSelfQosPolicy();
+  try { if (fs.existsSync(DIVERT_STATE_PATH)) fs.unlinkSync(DIVERT_STATE_PATH); } catch {}
   console.log("Recovery complete.");
   process.exit(0);
 }
@@ -155,6 +186,11 @@ let hotspotActiveNow = false;
 let currentUpstreamIp = null;
 let configuredDnsAdapter = null;
 let configuredDnsIp = null;
+let usingWinDivert = false;
+let divertProc = null;
+let lastDivertStateJson = "";
+let port80Listening = false;
+
 const counters = {
   dnsQueriesTotal: 0,
   dnsSinkholeHits: 0,
@@ -184,6 +220,13 @@ function isUnapprovedHotspotClient(ip) {
   if (isDnsOnlyMode) return false;
   if (!isHotspotClientIp(ip)) return false;
   return !liveApprovedHotspotIps.has(ip);
+}
+
+function buildCaptivePortalTarget(clientMac) {
+  const macParam = clientMac ? `&mac=${encodeURIComponent(clientMac)}` : "";
+  // Prefer standard port 80 so iOS/Android Captive Portal WebViews never reject non-standard ports
+  const base = port80Listening ? `http://${HOTSPOT_GATEWAY_IP}/portal` : `http://${HOTSPOT_GATEWAY_IP}:8787/portal`;
+  return `${base}?tab=mac&captive=1${macParam}`;
 }
 
 function sendRedirectResponse(res, locationUrl) {
@@ -219,13 +262,18 @@ function sendCaptiveSuccessResponse(res, rawHost, reqUrlPath) {
   res.end();
 }
 
-function startHttpRedirectServer({ port = 80, bindHost = "0.0.0.0", portalPort = 8787, getClientIpOverride = null } = {}) {
-  const server = http.createServer((req, res) => {
+function createStudyShieldHttpServer({
+  port,
+  bindHost = "0.0.0.0",
+  isPort80 = false,
+  readSnapshot = readWindowsSnapshot,
+  getClientIpOverride = null
+}) {
+  const server = http.createServer(async (req, res) => {
     try {
       const rawHost = String(req.headers.host || "").split(":")[0].toLowerCase().trim();
       const rawIp = (getClientIpOverride ? getClientIpOverride(req) : req.socket.remoteAddress || "").replace(/^::ffff:/, "");
       const reqUrlPath = String(req.url || "/");
-      const gatewayHost = getSinkholeIp();
       const isLocalHost =
         !rawHost ||
         rawHost === HOTSPOT_GATEWAY_IP ||
@@ -233,61 +281,38 @@ function startHttpRedirectServer({ port = 80, bindHost = "0.0.0.0", portalPort =
         rawHost === "localhost" ||
         rawHost === "127.0.0.1";
 
-      if (isLocalHost) {
-        sendRedirectResponse(res, `http://${gatewayHost}:${portalPort}/portal`);
-        return;
-      }
+      if (!isLocalHost) {
+        const clientMac = liveHotspotIpToMac.get(rawIp) || null;
 
-      const clientMac = liveHotspotIpToMac.get(rawIp) || null;
-      const macParam = clientMac ? `&mac=${encodeURIComponent(clientMac)}` : "";
+        if (CAPTIVE_PROBE_HOSTS.has(rawHost)) {
+          if (isUnapprovedHotspotClient(rawIp)) {
+            const target = buildCaptivePortalTarget(clientMac);
+            counters.captiveRedirects += 1;
+            console.log(`[Captive Popup] ${rawIp} (${clientMac || "no-mac"}) http://${rawHost}${reqUrlPath} -> ${target}`);
+            sendRedirectResponse(res, target);
+            return;
+          }
+          sendCaptiveSuccessResponse(res, rawHost, reqUrlPath);
+          return;
+        }
 
-      if (CAPTIVE_PROBE_HOSTS.has(rawHost)) {
         if (isUnapprovedHotspotClient(rawIp)) {
-          const target = `http://${HOTSPOT_GATEWAY_IP}:${portalPort}/portal?tab=mac&captive=1${macParam}`;
+          const target = buildCaptivePortalTarget(clientMac);
           counters.captiveRedirects += 1;
-          console.log(`[Captive Popup] ${rawIp} (${clientMac || "no-mac"}) http://${rawHost}${reqUrlPath} -> ${target}`);
+          console.log(`[Captive Redirect] ${rawIp} (${clientMac || "no-mac"}) http://${rawHost}${reqUrlPath} -> ${target}`);
           sendRedirectResponse(res, target);
           return;
         }
-        sendCaptiveSuccessResponse(res, rawHost, reqUrlPath);
-        return;
-      }
 
-      if (isUnapprovedHotspotClient(rawIp)) {
-        const target = `http://${HOTSPOT_GATEWAY_IP}:${portalPort}/portal?tab=mac&captive=1${macParam}`;
-        counters.captiveRedirects += 1;
-        console.log(`[Captive Redirect] ${rawIp} (${clientMac || "no-mac"}) http://${rawHost}${reqUrlPath} -> ${target}`);
+        const blockedDomain = cleanHost(rawHost) || rawHost;
+        const target = `${PORTAL_URL}/?domain=${encodeURIComponent(blockedDomain)}`;
+        counters.dnsHttpRedirects += 1;
+        console.log(`[HTTP Redirect] ${rawIp} http://${rawHost}${reqUrlPath} -> ${target}`);
         sendRedirectResponse(res, target);
         return;
       }
 
-      const blockedDomain = cleanHost(rawHost) || rawHost;
-      const target = `${PORTAL_URL}/?domain=${encodeURIComponent(blockedDomain)}`;
-      counters.dnsHttpRedirects += 1;
-      console.log(`[HTTP Redirect] ${rawIp} http://${rawHost}${reqUrlPath} -> ${target}`);
-      sendRedirectResponse(res, target);
-    } catch (err) {
-      res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Redirect error: " + err.message);
-    }
-  });
-
-  server.on("error", (err) => {
-    console.warn(`[HTTP :${port} Warning] Could not bind ${bindHost}:${port} (${err.message})`);
-  });
-
-  server.listen(port, bindHost, () => {
-    if (port === 0) return;
-    console.log(`HTTP Redir : http://${bindHost}:${port}/ (Captive portal popup + blocked-site 302)`);
-  });
-
-  return server;
-}
-
-function startLocalPortalServer({ port = 8787, bindHost = "0.0.0.0", readSnapshot = readWindowsSnapshot } = {}) {
-  const server = http.createServer(async (req, res) => {
-    try {
-      const reqUrl = new URL(req.url || "/", `http://${req.headers.host || `localhost:${port}`}`);
+      const reqUrl = new URL(reqUrlPath, `http://${req.headers.host || `localhost:${port}`}`);
       const pathname = reqUrl.pathname;
 
       if (pathname === "/portal/" || pathname === "/admin/") {
@@ -302,23 +327,18 @@ function startLocalPortalServer({ port = 8787, bindHost = "0.0.0.0", readSnapsho
           res.end();
           return;
         }
-        const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
         const snap = readSnapshot();
         const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
         const detectedMac = isLocal
           ? snap.adapter.mac || "Unable to read adapter MAC"
           : snap.ipToMac.get(rawIp) || liveHotspotIpToMac.get(rawIp) || "Not found in Neighbor cache (turn off Private Wi-Fi Address)";
         const displayIp = isLocal ? snap.adapter.ip || rawIp : rawIp;
-        const hasCa = Boolean(findOpenSslBinary());
+        const hasCa = Boolean(findOpenSslBinary()) && enableHttpsRedirect;
         const caBlock = hasCa
           ? `<div style="margin-top:16px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;line-height:1.45;">
-  <strong>Enable Automatic HTTPS Redirect (1-time setup):</strong><br/>
-  <a href="/ca.crt" style="background:#047857;margin-top:8px;">Download StudyShield Campus CA (/ca.crt)</a>
-  <div style="margin-top:8px;color:#4b5563;font-size:12px;">
-    <strong>iPhone:</strong> Tap Allow &rarr; Settings &rarr; General &rarr; VPN &amp; Device Management &rarr; Install Profile &rarr; General &rarr; About &rarr; Certificate Trust Settings &rarr; enable StudyShield Campus Root CA.<br/>
-    <strong>Android:</strong> Settings &rarr; Security &rarr; Encryption &amp; credentials &rarr; Install CA certificate.<br/>
-    <strong>Windows:</strong> Install Certificate &rarr; Local Machine &rarr; Trusted Root Certification Authorities.
-  </div>
+  <strong>Optional HTTPS Redirect Certificate (1-time setup):</strong><br/>
+  <a href="/ca.crt" style="background:#047857;margin-top:8px;">iPhone / macOS / Windows (/ca.crt)</a>
+  <a href="/ca.cer" style="background:#0369a1;margin-top:8px;">Android DER (/ca.cer)</a>
 </div>`
           : "";
 
@@ -337,13 +357,13 @@ a.sec{background:#4b5563;}</style>
 <p>Detected MAC Address:</p>
 <code>${detectedMac}</code>
 <a href="${PORTAL_URL}" target="_blank">Open StudyShield Portal (HTTPS)</a>
-<a href="/portal" class="sec">Local Fallback</a>
+<a href="/portal" class="sec">Local Portal</a>
 ${caBlock}
 </div></body></html>`);
         return;
       }
 
-      if (req.method === "GET" && (pathname === "/ca.crt" || pathname === "/studyshield-ca.crt")) {
+      if (req.method === "GET" && (pathname === "/ca.crt" || pathname === "/studyshield-ca.crt" || pathname === "/ca.cer")) {
         if (!findOpenSslBinary()) {
           res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
           res.end("Campus CA unavailable: install Git for Windows (includes OpenSSL).");
@@ -351,9 +371,17 @@ ${caBlock}
         }
         ensureCampusCa();
         const certPem = fs.readFileSync(CA_CERT_PATH, "utf8");
+        if (pathname === "/ca.cer") {
+          res.writeHead(200, {
+            "Content-Type": "application/pkix-cert",
+            "Cache-Control": "no-store, no-cache, must-revalidate"
+          });
+          res.end(pemCertToDer(certPem));
+          return;
+        }
+        // Serve inline without Content-Disposition: attachment so iPhone Safari triggers Profile Installer
         res.writeHead(200, {
           "Content-Type": "application/x-x509-ca-cert",
-          "Content-Disposition": 'attachment; filename="StudyShield-Campus-CA.crt"',
           "Cache-Control": "no-store, no-cache, must-revalidate"
         });
         res.end(certPem);
@@ -381,7 +409,6 @@ ${caBlock}
       }
 
       if (req.method === "GET" && pathname === "/api/whoami") {
-        const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
         const snap = readSnapshot();
         const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
         const clientIp = isLocal ? snap.adapter.ip || rawIp : rawIp;
@@ -416,14 +443,23 @@ ${caBlock}
   });
 
   server.on("error", (err) => {
-    console.warn(`[Portal :${port} Warning] Could not bind ${bindHost}:${port} (${err.message})`);
+    if (isPort80) port80Listening = false;
+    console.warn(`[HTTP :${port} Warning] Could not bind ${bindHost}:${port} (${err.message})`);
+    if (isPort80) {
+      console.warn("  Check what process uses port 80 with: netstat -ano | findstr :80");
+    }
   });
 
   server.listen(port, bindHost, () => {
     if (port === 0) return;
-    console.log(`MAC Helper : http://${HOTSPOT_GATEWAY_IP}:${port}/ (and http://localhost:${port}/)`);
-    console.log(`Portal     : http://${HOTSPOT_GATEWAY_IP}:${port}/portal`);
-    console.log(`Admin      : http://localhost:${port}/admin`);
+    if (isPort80) {
+      port80Listening = true;
+      console.log(`Captive :80: http://${HOTSPOT_GATEWAY_IP}/portal (Native iOS/Android popup + blocked-site 302)`);
+    } else {
+      console.log(`MAC Helper : http://${HOTSPOT_GATEWAY_IP}:${port}/ (and http://localhost:${port}/)`);
+      console.log(`Portal     : http://${HOTSPOT_GATEWAY_IP}:${port}/portal`);
+      console.log(`Admin      : http://localhost:${port}/admin`);
+    }
   });
 
   return server;
@@ -440,6 +476,7 @@ const dnsProxy = createDnsProxyController({
 async function runHotspotSelfTest() {
   const { strict: assert } = await import("node:assert");
   hotspotActiveNow = true;
+  port80Listening = true;
   liveHotspotIpToMac.set("192.168.137.50", "04:5E:0A:01:03:68");
 
   // 1. Test DNS sinkhole for captive probe, blocked domain, and DoH canary NXDOMAIN
@@ -472,7 +509,7 @@ async function runHotspotSelfTest() {
     await new Promise((resolve) => udpSrv.close(resolve));
   }
 
-  // 2. Test HTTP :80 Captive Portal Popup (unapproved -> 302, approved -> 204/Success) & blocked site 302
+  // 2. Test Unified HTTP Server (captive popup on port 80, /portal, /ca.crt inline, /ca.cer DER, blocked site 302)
   const rawHttp = (port, reqPath, hostHeader, clientIp = "192.168.137.50") =>
     new Promise((resolve, reject) => {
       const req = http.request(
@@ -480,31 +517,46 @@ async function runHotspotSelfTest() {
         (res) => {
           const chunks = [];
           res.on("data", (c) => chunks.push(c));
-          res.on("end", () => resolve({ status: res.statusCode, location: res.headers.location || "", body: Buffer.concat(chunks).toString("utf8") }));
+          res.on("end", () =>
+            resolve({
+              status: res.statusCode,
+              headers: res.headers,
+              location: res.headers.location || "",
+              buf: Buffer.concat(chunks),
+              body: Buffer.concat(chunks).toString("utf8")
+            })
+          );
         }
       );
       req.on("error", reject);
       req.end();
     });
 
-  const httpSrv = startHttpRedirectServer({
+  const httpSrv = createStudyShieldHttpServer({
     port: 0,
     bindHost: "127.0.0.1",
+    isPort80: true,
+    readSnapshot: () => ({ adapter: { name: "Wi-Fi", ip: "192.168.1.7", mac: "B0:6B:11:53:56:BD", gateway: "192.168.1.1" }, ipToMac: liveHotspotIpToMac }),
     getClientIpOverride: (req) => String(req.headers["x-test-ip"] || "192.168.137.50")
   });
   await new Promise((resolve) => httpSrv.once("listening", resolve));
   const httpPort = httpSrv.address().port;
   try {
-    // Unapproved phone -> native captive portal popup 302
+    // Unapproved phone -> native captive portal popup 302 pointing to standard port 80
     const iosUnapproved = await rawHttp(httpPort, "/hotspot-detect.html", "captive.apple.com", "192.168.137.50");
     assert.equal(iosUnapproved.status, 302);
-    assert.equal(iosUnapproved.location, "http://192.168.137.1:8787/portal?tab=mac&captive=1&mac=04%3A5E%3A0A%3A01%3A03%3A68");
+    assert.equal(iosUnapproved.location, "http://192.168.137.1/portal?tab=mac&captive=1&mac=04%3A5E%3A0A%3A01%3A03%3A68");
 
     const androidUnapproved = await rawHttp(httpPort, "/generate_204", "connectivitycheck.gstatic.com", "192.168.137.50");
     assert.equal(androidUnapproved.status, 302);
-    assert.equal(androidUnapproved.location, "http://192.168.137.1:8787/portal?tab=mac&captive=1&mac=04%3A5E%3A0A%3A01%3A03%3A68");
+    assert.equal(androidUnapproved.location, "http://192.168.137.1/portal?tab=mac&captive=1&mac=04%3A5E%3A0A%3A01%3A03%3A68");
 
-    // Approved phone -> OS captive check succeeds (popup dismisses), blocked domain -> StudyShield portal 302
+    // Portal page directly served on port 80
+    const portalRes = await rawHttp(httpPort, "/portal", "192.168.137.1", "192.168.137.50");
+    assert.equal(portalRes.status, 200);
+    assert.ok(portalRes.body.includes("StudyShield NAC"));
+
+    // Approved phone -> OS captive check succeeds, blocked domain -> StudyShield portal 302
     liveApprovedHotspotIps.add("192.168.137.50");
     const iosApproved = await rawHttp(httpPort, "/hotspot-detect.html", "captive.apple.com", "192.168.137.50");
     assert.equal(iosApproved.status, 200);
@@ -516,23 +568,16 @@ async function runHotspotSelfTest() {
     const blockedRes = await rawHttp(httpPort, "/", "www.tiktok.com", "192.168.137.50");
     assert.equal(blockedRes.status, 302);
     assert.equal(blockedRes.location, `${PORTAL_URL}/?domain=tiktok.com`);
-  } finally {
-    await new Promise((resolve) => httpSrv.close(resolve));
-  }
 
-  // 3. Test Portal /ca.crt & Campus CA HTTPS redirector
-  const portalSrv = startLocalPortalServer({
-    port: 0,
-    bindHost: "127.0.0.1",
-    readSnapshot: () => ({ adapter: { name: "Wi-Fi", ip: "192.168.1.7", mac: "B0:6B:11:53:56:BD", gateway: "192.168.1.1" }, ipToMac: liveHotspotIpToMac })
-  });
-  await new Promise((resolve) => portalSrv.once("listening", resolve));
-  const portalPort = portalSrv.address().port;
-  try {
     if (findOpenSslBinary()) {
-      const caRes = await rawHttp(portalPort, "/ca.crt", "127.0.0.1");
+      const caRes = await rawHttp(httpPort, "/ca.crt", "127.0.0.1");
       assert.equal(caRes.status, 200);
       assert.ok(caRes.body.includes("-----BEGIN CERTIFICATE-----"));
+      assert.equal(caRes.headers["content-disposition"], undefined, "/ca.crt must be inline for iOS Safari");
+
+      const cerRes = await rawHttp(httpPort, "/ca.cer", "127.0.0.1");
+      assert.equal(cerRes.status, 200);
+      assert.equal(cerRes.buf[0], 0x30, "/ca.cer must be valid DER ASN.1 SEQUENCE");
 
       const httpsSrv = startHttpsRedirectServer({
         port: 0,
@@ -563,7 +608,7 @@ async function runHotspotSelfTest() {
       }
     }
   } finally {
-    await new Promise((resolve) => portalSrv.close(resolve));
+    await new Promise((resolve) => httpSrv.close(resolve));
   }
 
   console.log("WIN_HOTSPOT_CAPTIVE_AND_DNS_TESTS_OK");
@@ -660,14 +705,16 @@ function readWindowsSnapshot() {
 
 async function runCheck() {
   const snap = readWindowsSnapshot();
+  const pyInfo = findPythonWithPydivert();
   console.log("=== StudyShield Windows Gateway Diagnostic (--check) ===");
   console.log(`Admin      : ${snap.isAdmin ? "YES" : "NO (Right-click PowerShell -> Run as administrator)"}`);
   console.log(`Firewall   : ${snap.fwEnabled ? "ENABLED" : "DISABLED (Turn ON Windows Defender Firewall for NAC blocking)"}`);
   console.log(`Adapter    : ${snap.adapter.name || "not detected"}`);
   console.log(`Local IP   : ${snap.adapter.ip || "none"} (GW: ${snap.adapter.gateway || "none"})`);
   console.log(`MAC Addr   : ${snap.adapter.mac || "none"}`);
-  console.log(`Hotspot    : ${snap.hotspotActive ? `ACTIVE (${HOTSPOT_GATEWAY_IP}, ${snap.macToIp.size} ARP clients)` : "OFF (turn ON Mobile Hotspot after starting agent)"}`);
-  console.log(`OpenSSL    : ${findOpenSslBinary() || "not found (install Git for Windows for HTTPS :443 redirect)"}`);
+  console.log(`Hotspot    : ${snap.hotspotActive ? `ACTIVE (${HOTSPOT_GATEWAY_IP}, ${snap.macToIp.size} ARP clients)` : "OFF (turn ON Windows Mobile Hotspot)"}`);
+  console.log(`WinDivert  : ${pyInfo ? `READY (${pyInfo.cmd} + pydivert — kernel captive popup & DNS active)` : "NOT INSTALLED (run: pip install pydivert for guaranteed phone popup!)"}`);
+  console.log(`OpenSSL    : ${findOpenSslBinary() || "not found (optional — only needed with --https-redirect)"}`);
   console.log(`Supabase   : ${supabaseUrl}`);
 
   try {
@@ -723,10 +770,10 @@ function configureUpstreamDnsProxy(adapterName, lanIp, existingDns = []) {
     `);
     configuredDnsAdapter = adapterName;
     configuredDnsIp = lanIp;
-    console.log(`[Hotspot DNS] Routed "${adapterName}" DNS -> ${lanIp}:53 (Windows ICS will forward all hotspot phone DNS automatically)`);
+    console.log(`[Fallback DNS] Routed "${adapterName}" DNS -> ${lanIp}:53`);
     return true;
   } catch (err) {
-    console.warn(`[Hotspot DNS Warning] Could not set DNS on "${adapterName}" (${err.message})`);
+    console.warn(`[Fallback DNS Warning] Could not set DNS on "${adapterName}" (${err.message})`);
     return false;
   }
 }
@@ -745,6 +792,47 @@ const walledGarden = createWalledGardenResolver({
     "2a07:a8c1::/32"
   ]
 });
+
+function writeDivertState(wgList) {
+  const payload = JSON.stringify({
+    hotspotGatewayIp: HOTSPOT_GATEWAY_IP,
+    dnsOnly: isDnsOnlyMode,
+    approvedIps: [...liveApprovedHotspotIps].sort(),
+    blockedDomains: [...activeBlockedDomains].sort(),
+    allowedDomains: [...activeAllowedDomains].sort(),
+    walledGardenIps: [...new Set([HOTSPOT_GATEWAY_IP, ...(wgList || [])])].sort(),
+    dohBlockIps: DOH_BLOCK_IPS
+  });
+  if (payload === lastDivertStateJson) return;
+  const tmpPath = `${DIVERT_STATE_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, payload, "utf8");
+  fs.renameSync(tmpPath, DIVERT_STATE_PATH);
+  lastDivertStateJson = payload;
+}
+
+function startWinDivertHelper(pyInfo) {
+  if (!pyInfo || !fs.existsSync(DIVERT_SCRIPT_PATH)) return false;
+  try {
+    writeDivertState([...walledGarden.cached]);
+    divertProc = spawn(pyInfo.cmd, [...pyInfo.prefix, "-u", DIVERT_SCRIPT_PATH, DIVERT_STATE_PATH], {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true
+    });
+    divertProc.stdout.on("data", (d) => process.stdout.write(d));
+    divertProc.stderr.on("data", (d) => process.stderr.write(d));
+    divertProc.on("exit", (code) => {
+      if (code !== 0 && code !== null) {
+        console.warn(`[WinDivert Warning] Helper exited with code ${code}`);
+      }
+      divertProc = null;
+    });
+    usingWinDivert = true;
+    return true;
+  } catch (err) {
+    console.warn(`[WinDivert Warning] Could not launch helper (${err.message})`);
+    return false;
+  }
+}
 
 function applySelfBlockRule(v4Cidrs, v6Cidrs) {
   const v4Array = v4Cidrs.map((c) => `'${c}'`).join(",");
@@ -884,15 +972,19 @@ async function syncGateway() {
     hotspotActiveNow = snap.hotspotActive;
     liveHotspotIpToMac = snap.ipToMac;
 
-    if (selfInfo.ip && selfInfo.ip !== currentUpstreamIp) {
-      currentUpstreamIp = selfInfo.ip;
-      dnsProxy.bindExtraSocket(selfInfo.ip, 53);
-      if (selfInfo.name) {
-        configureUpstreamDnsProxy(selfInfo.name, selfInfo.ip, selfInfo.dns);
+    if (!usingWinDivert) {
+      if (selfInfo.ip && selfInfo.ip !== currentUpstreamIp) {
+        currentUpstreamIp = selfInfo.ip;
+        dnsProxy.bindExtraSocket(selfInfo.ip, 53);
+        if (selfInfo.name) {
+          configureUpstreamDnsProxy(selfInfo.name, selfInfo.ip, selfInfo.dns);
+        }
       }
-    }
-    if (hotspotActiveNow) {
-      dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
+      if (hotspotActiveNow) {
+        dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
+      }
+    } else if (selfInfo.ip) {
+      currentUpstreamIp = selfInfo.ip;
     }
 
     const unblocksPromise = fetch(
@@ -999,6 +1091,11 @@ async function syncGateway() {
 
     liveApprovedHotspotIps = nextApprovedHotspotIps;
 
+    const wgList = await walledGarden.resolveIps(selfInfo.gateway);
+    if (usingWinDivert) {
+      writeDivertState(wgList);
+    }
+
     if (selfPolicy) {
       const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
       if (selfAllowedNow) {
@@ -1011,7 +1108,6 @@ async function syncGateway() {
           lastQosRate = selfPolicy.speedMbps;
         }
       } else {
-        const wgList = await walledGarden.resolveIps(selfInfo.gateway);
         const { cidrs: v4Cidrs } = buildIpv4ComplementCidrs(wgList);
         const { cidrs: v6Cidrs } = buildIpv6ComplementCidrs(wgList);
         const sig = `${v4Cidrs.join(",")}|${v6Cidrs.join(",")}`;
@@ -1025,9 +1121,10 @@ async function syncGateway() {
       lastBlockSig = "";
     }
 
+    const modeTag = usingWinDivert ? "WinDivert" : "DNS-Fallback";
     const hsSummary = hotspotActiveNow
-      ? `HOTSPOT(${HOTSPOT_GATEWAY_IP}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | DNS blocks:${activeBlockedDomains.size} hits:${counters.dnsSinkholeHits} popups:${counters.captiveRedirects}`
-      : `HOTSPOT: OFF | DNS blocks:${activeBlockedDomains.size}`;
+      ? `HOTSPOT(${modeTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${activeBlockedDomains.size} popups:${counters.captiveRedirects}`
+      : `HOTSPOT: OFF (${modeTag}) | blocks:${activeBlockedDomains.size}`;
 
     if (selfPolicy) {
       const allowed = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
@@ -1051,7 +1148,8 @@ let httpRedirectServer = null;
 let httpsRedirectServer = null;
 
 function cleanup() {
-  console.log("\n[Shutdown] Restoring Windows DNS, Firewall, and QoS rules...");
+  console.log("\n[Shutdown] Stopping WinDivert and restoring Windows Firewall/DNS/QoS rules...");
+  try { if (divertProc) divertProc.kill("SIGTERM"); } catch {}
   try { if (portalServer) portalServer.close(); } catch {}
   try { if (httpRedirectServer) httpRedirectServer.close(); } catch {}
   try { if (httpsRedirectServer) httpsRedirectServer.close(); } catch {}
@@ -1060,6 +1158,7 @@ function cleanup() {
   removeInboundHotspotRules();
   removeSelfBlockRule();
   removeSelfQosPolicy();
+  try { if (fs.existsSync(DIVERT_STATE_PATH)) fs.unlinkSync(DIVERT_STATE_PATH); } catch {}
   process.exit(0);
 }
 
@@ -1070,7 +1169,7 @@ console.log(`=== StudyShield Real-Time Windows Gateway Agent (${isDnsOnlyMode ? 
 restoreHostDnsFromBackup({ verbose: true });
 const initSnap = readWindowsSnapshot();
 if (!initSnap.isAdmin) {
-  console.error("ERROR: Must run PowerShell as Administrator so Windows Firewall, DNS, and port 80/443 rules can be enforced.");
+  console.error("ERROR: Must run PowerShell as Administrator so Windows Firewall, WinDivert, and port 80 rules can be enforced.");
   console.error("Right-click Windows PowerShell -> Run as administrator, then run again.");
   process.exit(1);
 }
@@ -1084,24 +1183,28 @@ hotspotActiveNow = initSnap.hotspotActive;
 currentUpstreamIp = initSnap.adapter.ip;
 console.log(`Detected Adapter : ${initSnap.adapter.name || "unknown"} | IP: ${initSnap.adapter.ip || "none"} | MAC: ${initSnap.adapter.mac || "unknown"}`);
 
-// Bind DNS proxy on 127.0.0.1:53 and <upstreamLanIp>:53 BEFORE updating upstream DNS
-dnsProxy.bindExtraSocket("127.0.0.1", 53);
-if (initSnap.adapter.ip) {
-  dnsProxy.bindExtraSocket(initSnap.adapter.ip, 53);
-  configureUpstreamDnsProxy(initSnap.adapter.name, initSnap.adapter.ip, initSnap.adapter.dns);
-}
-if (initSnap.hotspotActive) {
-  dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
-  console.log("");
-  console.log(">>> IMPORTANT: Mobile Hotspot was already ON before starting StudyShield!");
-  console.log(`>>> Toggle Windows Mobile Hotspot OFF and back ON once so phones route DNS -> ${initSnap.adapter.ip}:53 automatically.`);
-  console.log("");
+const pyInfo = findPythonWithPydivert();
+if (pyInfo && startWinDivertHelper(pyInfo)) {
+  console.log(">>> WinDivert KERNEL MODE ACTIVE: Hotspot phones automatically pop up StudyShield & block sites with ZERO phone DNS and ZERO certificate!");
 } else {
-  console.log(">>> Now turn ON Windows Mobile Hotspot — connected phones will automatically get the StudyShield popup & blocking with ZERO DNS setup on the phone!");
+  console.warn("");
+  console.warn(">>> WARNING: Python + pydivert not detected — running in limited DNS fallback mode.");
+  console.warn(">>> For GUARANTEED phone captive portal popups on Windows Mobile Hotspot, install Python 3 (x64) and run:");
+  console.warn(">>>   pip install pydivert");
+  console.warn("");
+  dnsProxy.bindExtraSocket("127.0.0.1", 53);
+  if (initSnap.adapter.ip) {
+    dnsProxy.bindExtraSocket(initSnap.adapter.ip, 53);
+    configureUpstreamDnsProxy(initSnap.adapter.name, initSnap.adapter.ip, initSnap.adapter.dns);
+  }
+  if (initSnap.hotspotActive) {
+    dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
+    console.warn(">>> Toggle Windows Mobile Hotspot OFF -> ON once so Windows ICS reloads DNS.");
+  }
 }
 
-portalServer = startLocalPortalServer();
-httpRedirectServer = startHttpRedirectServer({ port: 80, bindHost: "0.0.0.0" });
+httpRedirectServer = createStudyShieldHttpServer({ port: 80, bindHost: "0.0.0.0", isPort80: true });
+portalServer = createStudyShieldHttpServer({ port: 8787, bindHost: "0.0.0.0", isPort80: false });
 
 if (enableHttpsRedirect && findOpenSslBinary()) {
   ensureWindowsSystemTrustCa();
@@ -1115,8 +1218,8 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
     isUnapprovedClient: isUnapprovedHotspotClient,
     counters
   });
-} else if (enableHttpsRedirect) {
-  console.log("[HTTPS Note] OpenSSL not found (install Git for Windows to enable :443 HTTPS redirects). HTTP :80 captive popup & DNS blocking remain active.");
+} else {
+  console.log("HTTPS Mode : Zero-certificate mode (clean block for blocked https:// sites; pass --https-redirect to opt into Campus CA)");
 }
 
 setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);

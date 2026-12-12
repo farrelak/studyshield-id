@@ -13,7 +13,14 @@ export const DEFAULT_NEXTDNS_PROFILE_ID = "7c8b39";
 export function loadEnvLocalFile(envPath = ENV_LOCAL_PATH) {
   if (!fs.existsSync(envPath)) return;
   try {
-    const raw = fs.readFileSync(envPath, "utf8");
+    const buf = fs.readFileSync(envPath);
+    let raw;
+    if (buf.length >= 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff))) {
+      raw = buf.toString("utf16le");
+    } else {
+      raw = buf.toString("utf8");
+    }
+    raw = raw.replace(/^\uFEFF/, "").replace(/\0/g, "");
     for (const line of raw.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;

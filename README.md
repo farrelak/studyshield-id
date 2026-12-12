@@ -24,6 +24,7 @@ StudyShield/
 │   │   └── self-test.mjs         # Automated DNS/PF/TLS/hosts verification (--test-dns)
 │   └── windows/                  # Windows 10/11 gateway agent & launcher
 │       ├── gateway-agent-win.mjs
+│       ├── hotspot-divert.py     # WinDivert (pydivert) kernel hotspot DNS + captive firewall
 │       ├── cidr.mjs              # Pure-JS IPv4/IPv6 firewall complement builder & --test-cidr
 │       └── start-windows.ps1
 ├── database/                     # Supabase schema & RPCs
@@ -67,7 +68,8 @@ StudyShield/
 ## Windows Setup & Run Tutorial
 
 ### Prerequisites
-- Install **Node.js LTS** (`https://nodejs.org`) and **Git** (`https://git-scm.com`).
+- Install **Node.js LTS** (`https://nodejs.org`), **Git** (`https://git-scm.com`), and **Python 3 (64-bit)** (`https://python.org` — check *"Add Python to PATH"*).
+- `start-windows.ps1` automatically installs **`pydivert`** (WinDivert kernel packet filter) so Windows Mobile Hotspot intercepts phone DNS and blocks unapproved HTTPS at the kernel level — **guaranteed automatic phone popup with ZERO certificate and ZERO phone DNS setup**.
 - Ensure **Windows Defender Firewall** is **ON** (required for MAC NAC enforcement).
 - Turn **OFF** *Random hardware addresses* for your active Wi-Fi network (**Settings -> Network & internet -> Wi-Fi -> Hardware properties**) so your MAC stays consistent.
 
@@ -81,31 +83,33 @@ cd studyshield-id
 ### 2. Configure Your Local Key File
 Create `.env.local` in the `studyshield-id` root (never commit this file):
 ```powershell
-Set-Content -Path .env.local -Value "SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>"
+Remove-Item Env:SUPABASE_SERVICE_KEY -ErrorAction SilentlyContinue
+Set-Content -Path .env.local -Encoding ASCII -Value "SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>"
 ```
 
 ### 3. Run the Windows Hotspot & NAC Agent (Admin PowerShell)
 1. Right-click **Start** -> **Terminal (Admin)** or **Windows PowerShell (Admin)**.
-2. Change into the `studyshield-id` directory and run:
+2. Turn **ON** Windows Mobile Hotspot and run:
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\gateway\windows\start-windows.ps1
 ```
-3. **Turn ON Windows Mobile Hotspot AFTER starting the script** (or if Mobile Hotspot was already ON, toggle it **OFF -> ON** once).
-   - StudyShield automatically binds DNS (`:53`), Captive Portal HTTP (`:80`), Campus CA HTTPS (`:443`), and Portal (`:8787`), opens inbound Windows Firewall ports, and routes Windows ICS upstream DNS through StudyShield — **phones need ZERO manual DNS configuration**.
+   - With `pydivert` active (`WinDivert : READY`), StudyShield intercepts hotspot client packets directly at the Windows kernel layer without modifying your laptop's own Wi-Fi DNS.
+   - Runs in **zero-certificate mode by default** (no certificate installation needed on phones!). Pass `--https-redirect` only if you want optional Campus CA HTTPS redirects.
 
 ### 4. Phone Captive Portal Popup & Content Blocking
-1. **Automatic Popup on Unregistered / Blocked Phones**: Connect a phone to the Windows Mobile Hotspot — iOS/Android automatically pops up **"Sign in to Wi-Fi network"** showing `http://192.168.137.1:8787/portal?tab=mac&captive=1` with the phone's MAC pre-filled! *(Note: if the phone is already `approved` in `/admin`, it skips the popup and connects directly; click **Block** or delete it in `/admin` to demo the popup again.)*
-2. **Approve & Manage QoS**: Approve the phone in `https://studyshield-id.netlify.app/admin` (**Panel 2**) — the captive popup closes automatically and blocked domains (`tiktok.com`, `netflix.com`, etc.) redirect to `https://studyshield-id.netlify.app/?domain=...`.
-3. *(Optional 1-time per phone for `https://` redirect without SSL warning)*: Open `http://192.168.137.1:8787/ca.crt` on the phone and trust `StudyShield Campus Root CA` (requires Git for Windows / OpenSSL on the Windows laptop).
-4. Press **`Ctrl+C`** in Admin PowerShell when done — StudyShield automatically restores original Windows DNS settings and removes temporary firewall/QoS rules. *(If PowerShell was closed abruptly, run `.\gateway\windows\start-windows.ps1 --restore-dns` to recover.)*
+1. **Automatic Popup on Unregistered / Blocked Phones**: Connect any iPhone or Android to the Windows Mobile Hotspot (leave phone DNS on **Automatic**, Private DNS **Off**). Unregistered/blocked phones automatically pop up **"Sign in to Wi-Fi network"** showing `http://192.168.137.1/portal?tab=mac&captive=1` with the phone's MAC pre-filled — **zero certificate needed**! *(If the phone is already `approved` in `/admin`, click **Block** or delete it in `/admin` and reconnect to demo the popup again.)*
+2. **Approve & Content Blocking**: Click **Approve** in `https://studyshield-id.netlify.app/admin` (**Panel 2**) -> the captive popup closes automatically. Blocked `https://` sites (`tiktok.com`, `netflix.com`, `instagram.com`, etc.) are cleanly blocked (zero cert warning) and `http://` links redirect to `https://studyshield-id.netlify.app/?domain=...`.
+3. Press **`Ctrl+C`** in Admin PowerShell when done — StudyShield stops WinDivert and removes all temporary firewall/QoS rules cleanly.
 
 ### Notes & Troubleshooting
 - **Firewall Command Limit Fixed**: `gateway-agent-win.mjs` executes PowerShell scripts via temporary `.ps1` files (`os.tmpdir()`) instead of Base64 `-EncodedCommand` so dual-stack CIDR firewall rules never hit `cmd.exe`'s 8,191-character limit.
 - **Verify Windows Agent Tests**:
   ```powershell
+  python gateway\windows\hotspot-divert.py --self-test
   node gateway\windows\gateway-agent-win.mjs --test-cidr
   node gateway\windows\gateway-agent-win.mjs --test-hotspot
   ```
 - **DNS-Only Mode (No MAC Popup Gate)**: Run `.\gateway\windows\start-windows.ps1 --dns-only`.
+- **Optional Campus CA HTTPS Redirect**: Run `.\gateway\windows\start-windows.ps1 --https-redirect`, then open `http://192.168.137.1/ca.crt` (iPhone/macOS/Windows) or `http://192.168.137.1/ca.cer` (Android).
 - **Upload QoS on Windows Home**: `New-NetQosPolicy` requires Windows Pro/Enterprise (upload-only). Use the macOS gateway hotspot for full bidirectional bandwidth shaping.

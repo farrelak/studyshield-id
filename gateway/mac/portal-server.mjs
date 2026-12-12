@@ -7,6 +7,34 @@ import { cleanHost } from "./dns-proxy.mjs";
 import { CA_CERT_PATH, ensureCampusCa } from "./https-redirector.mjs";
 import { handlePolicyProxy, serveStaticWebFile } from "../shared.mjs";
 
+function pemCertToDer(pemText) {
+  const b64 = String(pemText || "")
+    .replace(/-----BEGIN CERTIFICATE-----/g, "")
+    .replace(/-----END CERTIFICATE-----/g, "")
+    .replace(/\s+/g, "");
+  return Buffer.from(b64, "base64");
+}
+
+function sendCaptiveSuccessResponse(res, rawHost, reqUrlPath) {
+  if (rawHost === "captive.apple.com" || reqUrlPath.includes("hotspot-detect")) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    res.end("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
+    return;
+  }
+  if (rawHost === "www.msftconnecttest.com" || rawHost === "www.msftncsi.com") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.end(rawHost === "www.msftncsi.com" ? "Microsoft NCSI" : "Microsoft Connect Test");
+    return;
+  }
+  if (rawHost === "detectportal.firefox.com") {
+    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    res.end("success\n");
+    return;
+  }
+  res.writeHead(204, { "Cache-Control": "no-store" });
+  res.end();
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../../web");
 const require = createRequire(import.meta.url);
@@ -67,6 +95,11 @@ export function startLocalPortalServer({
         const macParam = clientMac ? `&mac=${encodeURIComponent(clientMac)}` : "";
         const portalBase = `http://${currentGatewayIp}:${portalPort}/portal`;
         const liveApprovedIps = getLiveApprovedIps();
+
+        if (!alwaysRedirectToPortal && !isDnsOnlyMode && CAPTIVE_PROBE_HOSTS.has(rawHost) && liveApprovedIps.has(rawIp)) {
+          sendCaptiveSuccessResponse(res, rawHost, String(req.url || "/"));
+          return;
+        }
 
         if (!alwaysRedirectToPortal && !isDnsOnlyMode && (!liveApprovedIps.has(rawIp) || CAPTIVE_PROBE_HOSTS.has(rawHost))) {
           const target = `${portalBase}?tab=mac&captive=1${macParam}`;
@@ -134,12 +167,21 @@ a.sec{background:#4b5563;}</style>
         return;
       }
 
-      if (req.method === "GET" && (pathname === "/ca.crt" || pathname === "/studyshield-ca.crt")) {
+      if (req.method === "GET" && (pathname === "/ca.crt" || pathname === "/studyshield-ca.crt" || pathname === "/ca.cer")) {
         ensureCampusCa();
         const certPem = fs.readFileSync(CA_CERT_PATH, "utf8");
+        if (pathname === "/ca.cer") {
+          const derBuf = pemCertToDer(certPem);
+          res.writeHead(200, {
+            "Content-Type": "application/pkix-cert",
+            "Cache-Control": "no-store, no-cache, must-revalidate"
+          });
+          res.end(derBuf);
+          return;
+        }
+        // Serve inline (no Content-Disposition: attachment) so iPhone Safari triggers Profile Installer directly
         res.writeHead(200, {
           "Content-Type": "application/x-x509-ca-cert",
-          "Content-Disposition": 'attachment; filename="StudyShield-Campus-CA.crt"',
           "Cache-Control": "no-store, no-cache, must-revalidate"
         });
         res.end(certPem);
