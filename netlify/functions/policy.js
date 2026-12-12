@@ -31,6 +31,17 @@ exports.handler = async (event) => {
         fetch(`${baseUrl}/allowlist`, { method: "GET", headers: getHeaders })
       ]);
 
+      if (!denyRes.ok || !allowRes.ok) {
+        return {
+          statusCode: 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ok: false,
+            error: `NextDNS upstream error (deny: ${denyRes.status}, allow: ${allowRes.status})`
+          })
+        };
+      }
+
       const denyJson = await denyRes.json();
       const allowJson = await allowRes.json();
 
@@ -89,9 +100,20 @@ exports.handler = async (event) => {
 
   try {
     const { action, domains } = JSON.parse(event.body || "{}");
-    const cleanList = (domains || [])
-      .map((d) => d.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0].trim())
-      .filter(Boolean);
+    if (action !== "allow" && action !== "block") {
+      return {
+        statusCode: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ ok: false, error: "Invalid action: expected 'allow' or 'block'" })
+      };
+    }
+    const cleanList = [
+      ...new Set(
+        (domains || [])
+          .map((d) => String(d || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").split("/")[0].trim())
+          .filter(Boolean)
+      )
+    ];
 
     const results = [];
     for (const domain of cleanList) {

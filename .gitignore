@@ -1,5 +1,6 @@
 .netlify/
 .DS_Store
+.env
 .env.local
 gateway/mac/certs/
 docs/

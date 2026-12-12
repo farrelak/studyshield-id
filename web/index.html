@@ -6,42 +6,9 @@
   <title>StudyShield NAC — Dormitory Network Portal</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
+  <link rel="stylesheet" href="./styles.css" />
   <style>
-    :root {
-      --bg: #f3f4f6;
-      --surface: #ffffff;
-      --subtle-bg: #f9fafb;
-      --border: #d1d5db;
-      --border-light: #e5e7eb;
-      --border-strong: #9ca3af;
-      --text: #111827;
-      --muted: #4b5563;
-      --label: #6b7280;
-      --navy: #0f294a;
-      --navy-dark: #091b32;
-      --red: #b91c1c;
-      --red-bg: #fef2f2;
-      --red-border: #fecaca;
-      --green: #15803d;
-      --green-bg: #f0fdf4;
-      --green-border: #bbf7d0;
-      --amber: #b45309;
-      --amber-bg: #fffbeb;
-      --amber-border: #fde68a;
-      --mono: "SF Mono", "Menlo", "Consolas", "Courier New", monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      font-family: var(--sans);
-      background-color: var(--bg);
-      color: var(--text);
-      font-size: 14px;
-      line-height: 1.5;
-      padding: 32px 16px 32px;
-    }
+    body { padding: 32px 16px 32px; }
 
     .wrapper { max-width: 700px; margin: 0 auto; }
 
@@ -146,9 +113,6 @@
 
     .ticket-title { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
     .ticket-desc { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; }
-
-    .field { margin-bottom: 12px; }
-    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 
     input[type="text"], textarea, select {
       width: 100%;
@@ -289,36 +253,14 @@
     .footer {
       max-width: 700px;
       margin: 14px auto 0;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
       gap: 6px;
       font-size: 11.5px;
       color: var(--label);
       padding: 0 2px;
     }
 
-    .hidden { display: none !important; }
-
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      background: rgba(17, 24, 39, 0.6);
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 16px;
-      z-index: 100;
-    }
-    .modal-backdrop.open { display: flex; }
-
     .modal-box {
-      background: #ffffff;
-      border: 1px solid var(--border-strong);
       border-top: 4px solid var(--red);
-      border-radius: 3px;
-      width: 100%;
       max-width: 430px;
       box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
       overflow: hidden;
@@ -570,8 +512,8 @@
 
   <script>
     const CFG = window.STUDYSHIELD_CONFIG || {};
-    const sbUrl = localStorage.getItem("studyshield_sb_url") || CFG.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co";
-    const sbKey = localStorage.getItem("studyshield_sb_key") || CFG.SUPABASE_ANON_KEY || "sb_publishable_t5GxxaEvjBfookUSYSj4vQ_wAkyQBii";
+    const sbUrl = CFG.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co";
+    const sbKey = CFG.SUPABASE_ANON_KEY || "sb_publishable_t5GxxaEvjBfookUSYSj4vQ_wAkyQBii";
     let supabaseClient = null;
 
     if (sbUrl && sbKey && window.supabase) {
@@ -608,6 +550,9 @@
         }
       } else {
         stopQuotaLiveSync();
+      }
+      if (tab !== "mac") {
+        stopMacPoll();
       }
     }
 
@@ -725,7 +670,7 @@
       } else if (publicIp) {
         targetEl.textContent = `${publicIp} / NAT-GW (Dorm-Gateway)`;
       } else {
-        targetEl.textContent = "192.168.2.10 / 192.168.2.1 (Dorm-Gateway)";
+        targetEl.textContent = "Local Client (Dorm-Gateway)";
       }
     }
 
@@ -824,7 +769,7 @@
       document.getElementById("statusTag").textContent = `HTTP 403 — ${appName.toUpperCase()} RESTRICTED`;
       document.getElementById("pageHeading").textContent = `Access to ${appName} Restricted`;
       document.getElementById("leadText").innerHTML =
-        `Outbound connection to <strong>${appName}</strong> (<span style="font-family: var(--mono);">${cleaned}</span>) is blocked under Student Dormitory Bandwidth & Security Policy.`;
+        `Outbound connection to <strong>${escapeHtml(appName)}</strong> (<span style="font-family: var(--mono);">${escapeHtml(cleaned)}</span>) is blocked under Student Dormitory Bandwidth & Security Policy.`;
 
       document.getElementById("diagApp").textContent = `${appName} (${shortCategory})`;
       document.getElementById("diagUrl").textContent = displayUrl;
@@ -832,7 +777,7 @@
       document.getElementById("diagWindow").textContent = info.window;
       document.getElementById("ticketBoxTitle").textContent = `Submit Academic Exception Ticket for ${appName}`;
       document.getElementById("ticketDesc").innerHTML =
-        `If access to <strong>${appName}</strong> is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.`;
+        `If access to <strong>${escapeHtml(appName)}</strong> is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.`;
       updateLockState(info.phishing);
     }
 
@@ -997,6 +942,11 @@
 
     let macPollTimer = null;
 
+    function stopMacPoll() {
+      if (macPollTimer) clearInterval(macPollTimer);
+      macPollTimer = null;
+    }
+
     async function submitMacRegistration(e) {
       e.preventDefault();
       const nim = document.getElementById("macNimInput").value.trim();
@@ -1065,7 +1015,7 @@
       badge.className = "receipt-badge";
       badge.textContent = "PENDING GATEWAY APPROVAL";
 
-      if (macPollTimer) clearInterval(macPollTimer);
+      stopMacPoll();
       macPollTimer = setInterval(async () => {
         if (!supabaseClient) return;
         const { data: rows } = await supabaseClient.rpc("device_status", { p_mac: mac });
@@ -1077,16 +1027,18 @@
           if (data.status === "approved") {
             badge.className = "receipt-badge approved";
             badge.textContent = "APPROVED — NETWORK ACTIVE";
+            stopMacPoll();
           } else if (data.status === "blocked") {
             badge.className = "receipt-badge rejected";
             badge.textContent = "BLOCKED BY NETWORK OPS";
+            stopMacPoll();
           }
         }
       }, 3000);
     }
 
     function resetMacForm() {
-      if (macPollTimer) clearInterval(macPollTimer);
+      stopMacPoll();
       document.getElementById("deviceNameInput").value = "";
       document.getElementById("macAddressInput").value = "";
       document.getElementById("randomMacWarning").classList.add("hidden");

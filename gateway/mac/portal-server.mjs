@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { cleanHost } from "./dns-proxy.mjs";
 import { CA_CERT_PATH, ensureCampusCa } from "./https-redirector.mjs";
+import { handlePolicyProxy, serveStaticWebFile } from "../shared.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../../web");
@@ -21,26 +22,6 @@ export const CAPTIVE_PROBE_HOSTS = new Set([
   "detectportal.firefox.com",
   "nmcheck.gnome.org"
 ]);
-
-function readRequestBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
-
-function serveLocalFile(res, filename, contentType, method = "GET") {
-  const filePath = path.join(WEB_DIR, filename);
-  const content = fs.readFileSync(filePath, "utf8");
-  res.writeHead(200, { "Content-Type": contentType });
-  if (method === "HEAD") {
-    res.end();
-    return;
-  }
-  res.end(content);
-}
 
 function sendRedirectResponse(res, locationUrl) {
   const safeHref = locationUrl.replace(/"/g, "&quot;");
@@ -108,13 +89,8 @@ export function startLocalPortalServer({
       const reqUrl = new URL(req.url || "/", `http://${req.headers.host || `${currentGatewayIp}:${port}`}`);
       const pathname = reqUrl.pathname;
 
-      if (pathname === "/portal/") {
-        res.writeHead(302, { Location: "/portal" + reqUrl.search });
-        res.end();
-        return;
-      }
-      if (pathname === "/admin/") {
-        res.writeHead(302, { Location: "/admin" + reqUrl.search });
+      if (pathname === "/portal/" || pathname === "/admin/") {
+        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search });
         res.end();
         return;
       }
@@ -171,17 +147,22 @@ a.sec{background:#4b5563;}</style>
       }
 
       if ((req.method === "GET" || req.method === "HEAD") && (pathname === "/portal" || pathname === "/index.html")) {
-        serveLocalFile(res, "index.html", "text/html; charset=utf-8", req.method);
+        serveStaticWebFile(res, WEB_DIR, "index.html", "text/html; charset=utf-8", req.method);
         return;
       }
 
       if (req.method === "GET" && (pathname === "/admin" || pathname === "/admin.html")) {
-        serveLocalFile(res, "admin.html", "text/html; charset=utf-8");
+        serveStaticWebFile(res, WEB_DIR, "admin.html", "text/html; charset=utf-8");
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/styles.css") {
+        serveStaticWebFile(res, WEB_DIR, "styles.css", "text/css; charset=utf-8");
         return;
       }
 
       if (req.method === "GET" && pathname === "/config.js") {
-        serveLocalFile(res, "config.js", "application/javascript; charset=utf-8");
+        serveStaticWebFile(res, WEB_DIR, "config.js", "application/javascript; charset=utf-8");
         return;
       }
 
@@ -198,35 +179,7 @@ a.sec{background:#4b5563;}</style>
       }
 
       if (pathname === "/.netlify/functions/policy" || pathname === "/api/policy") {
-        const body = await readRequestBody(req);
-        if (process.env.NEXTDNS_API_KEY) {
-          process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || "7c8b39";
-          const result = await policyHandler({
-            httpMethod: req.method,
-            headers: req.headers,
-            body
-          });
-          res.writeHead(result.statusCode || 200, result.headers || { "Content-Type": "application/json" });
-          res.end(result.body || "");
-          return;
-        }
-
-        const proxyHeaders = {};
-        if (req.headers.authorization) proxyHeaders.Authorization = req.headers.authorization;
-        if (req.headers["content-type"]) proxyHeaders["Content-Type"] = req.headers["content-type"];
-        const upstream = await fetch(`${portalUrl}/.netlify/functions/policy`, {
-          method: req.method,
-          headers: proxyHeaders,
-          body: req.method !== "GET" && req.method !== "HEAD" ? body : undefined
-        });
-        const text = await upstream.text();
-        res.writeHead(upstream.status, {
-          "Content-Type": upstream.headers.get("content-type") || "application/json",
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
-        });
-        res.end(text);
+        await handlePolicyProxy(req, res, { policyHandler, portalUrl });
         return;
       }
 

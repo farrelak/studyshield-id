@@ -1,11 +1,25 @@
 #!/usr/bin/env node
 import { execSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import dns from "node:dns/promises";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+
+import {
+  DEFAULT_SUPABASE_URL,
+  ENV_LOCAL_PATH,
+  PORTAL_URL,
+  createWalledGardenResolver,
+  handlePolicyProxy,
+  isPlaceholderKey,
+  loadEnvLocalFile,
+  normalizeMac,
+  serveStaticWebFile
+} from "../shared.mjs";
+import { buildIpv4ComplementCidrs, buildIpv6ComplementCidrs, runCidrSelfTest } from "./cidr.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../../web");
@@ -13,337 +27,26 @@ const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
 const POLL_INTERVAL_MS = 3000;
-const WALLED_GARDEN_TTL_MS = 60000;
-const PORTAL_URL = "https://studyshield-id.netlify.app";
 const FW_RULE_PREFIX = "StudyShield_Block_Self_";
 const FW_RULE_V4 = `${FW_RULE_PREFIX}V4`;
 const FW_RULE_V6 = `${FW_RULE_PREFIX}V6`;
 const QOS_POLICY_NAME = "StudyShield_Self_QoS";
 
-const GLOBAL_V6_START = 0x2000n << 112n;
-const GLOBAL_V6_END = (0x4000n << 112n) - 1n;
-const ENV_LOCAL_PATH = path.resolve(__dirname, "../../.env.local");
-
-function loadEnvLocalFile() {
-  if (!fs.existsSync(ENV_LOCAL_PATH)) return;
-  try {
-    const raw = fs.readFileSync(ENV_LOCAL_PATH, "utf8");
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const eqIdx = trimmed.indexOf("=");
-      if (eqIdx <= 0) continue;
-      const key = trimmed.slice(0, eqIdx).trim();
-      let val = trimmed.slice(eqIdx + 1).trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (key && !(key in process.env)) {
-        process.env[key] = val;
-      }
-    }
-  } catch {}
-}
-
-function isPlaceholderKey(val) {
-  if (!val) return true;
-  if (/^<.*>$/.test(val)) return true;
-  if (val.includes("YOUR_SUPABASE_SERVICE_KEY")) return true;
-  return false;
-}
-
 loadEnvLocalFile();
 
-const supabaseUrl = (process.env.SUPABASE_URL || "https://szcrgwpuxbbsaejtucvi.supabase.co").replace(/\/+$/, "");
+const supabaseUrl = (process.env.SUPABASE_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, "");
 const supabaseKey = (process.env.SUPABASE_SERVICE_KEY || "").trim();
 const isCheckMode = process.argv.includes("--check");
-const isServeOnly = process.argv.includes("--serve-only");
 const isTestCidr = process.argv.includes("--test-cidr");
-
-function normalizeMac(mac) {
-  return String(mac || "")
-    .trim()
-    .replace(/-/g, ":")
-    .split(":")
-    .filter(Boolean)
-    .map((part) => part.padStart(2, "0").toUpperCase())
-    .join(":");
-}
-
-// --- Pure JS IPv4 CIDR Complement Builder ---
-function ipv4ToUint32(ip) {
-  const parts = String(ip || "").trim().split(".");
-  if (parts.length !== 4) return null;
-  let val = 0;
-  for (const p of parts) {
-    if (!/^\d+$/.test(p)) return null;
-    const n = Number(p);
-    if (n < 0 || n > 255) return null;
-    val = val * 256 + n;
-  }
-  return val;
-}
-
-function uint32ToIpv4(num) {
-  const n = num >>> 0;
-  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255].join(".");
-}
-
-function parseCidrRange(entry) {
-  const raw = String(entry || "").trim();
-  if (!raw || raw.includes(":")) return null;
-  const [ipPart, prefixPart] = raw.split("/");
-  const ipNum = ipv4ToUint32(ipPart);
-  if (ipNum === null) return null;
-  const prefix = prefixPart === undefined ? 32 : Number(prefixPart);
-  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return null;
-  if (prefix === 0) return [0, 0xffffffff];
-  const blockSize = 2 ** (32 - prefix);
-  const start = Math.floor(ipNum / blockSize) * blockSize;
-  const end = start + blockSize - 1;
-  return [start, end];
-}
-
-function buildIpv4ComplementCidrs(excludeList) {
-  const ranges = [];
-  for (const entry of excludeList) {
-    const r = parseCidrRange(entry);
-    if (r) ranges.push(r);
-  }
-  ranges.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-
-  const merged = [];
-  for (const r of ranges) {
-    if (!merged.length || r[0] > merged[merged.length - 1][1] + 1) {
-      merged.push([r[0], r[1]]);
-    } else {
-      merged[merged.length - 1][1] = Math.max(merged[merged.length - 1][1], r[1]);
-    }
-  }
-
-  const allowedGaps = [];
-  let cursor = 0;
-  for (const [exStart, exEnd] of merged) {
-    if (cursor < exStart) {
-      allowedGaps.push([cursor, exStart - 1]);
-    }
-    cursor = Math.max(cursor, exEnd + 1);
-  }
-  if (cursor <= 0xffffffff) {
-    allowedGaps.push([cursor, 0xffffffff]);
-  }
-
-  const cidrs = [];
-  for (const [gapStart, gapEnd] of allowedGaps) {
-    let lo = gapStart;
-    while (lo <= gapEnd) {
-      let maxK = 0;
-      for (let k = 32; k >= 0; k--) {
-        const size = 2 ** k;
-        if (lo % size === 0 && lo + size - 1 <= gapEnd) {
-          maxK = k;
-          break;
-        }
-      }
-      const size = 2 ** maxK;
-      const prefix = 32 - maxK;
-      cidrs.push(`${uint32ToIpv4(lo)}/${prefix}`);
-      lo += size;
-    }
-  }
-  return { cidrs, mergedExcludes: merged };
-}
-
-// --- Pure JS IPv6 CIDR Complement Builder (over global unicast 2000::/3) ---
-function ipv6ToBigInt(ip) {
-  const clean = String(ip || "").trim().split("%")[0];
-  if (!clean || !clean.includes(":")) return null;
-  const parts = clean.split("::");
-  if (parts.length > 2) return null;
-
-  let groups;
-  if (parts.length === 2) {
-    const left = parts[0] ? parts[0].split(":") : [];
-    const right = parts[1] ? parts[1].split(":") : [];
-    const missing = 8 - (left.length + right.length);
-    if (missing < 1) return null;
-    groups = [...left, ...Array(missing).fill("0"), ...right];
-  } else {
-    groups = clean.split(":");
-    if (groups.length !== 8) return null;
-  }
-
-  let res = 0n;
-  for (const g of groups) {
-    if (!/^[0-9a-fA-F]{1,4}$/.test(g)) return null;
-    res = (res << 16n) | BigInt(parseInt(g, 16));
-  }
-  return res;
-}
-
-function bigIntToIpv6(num) {
-  const groups = [];
-  for (let i = 7; i >= 0; i--) {
-    groups.push(((num >> BigInt(i * 16)) & 0xffffn).toString(16));
-  }
-  let bestStart = -1;
-  let bestLen = 0;
-  let curStart = -1;
-  let curLen = 0;
-  for (let i = 0; i < 8; i++) {
-    if (groups[i] === "0") {
-      if (curStart === -1) curStart = i;
-      curLen++;
-      if (curLen > bestLen) {
-        bestStart = curStart;
-        bestLen = curLen;
-      }
-    } else {
-      curStart = -1;
-      curLen = 0;
-    }
-  }
-  if (bestLen < 2) return groups.join(":");
-  const left = groups.slice(0, bestStart).join(":");
-  const right = groups.slice(bestStart + bestLen).join(":");
-  return `${left}::${right}`;
-}
-
-function parseIpv6CidrRange(entry) {
-  const raw = String(entry || "").trim();
-  if (!raw || !raw.includes(":")) return null;
-  const [ipPart, prefixPart] = raw.split("/");
-  const ipBig = ipv6ToBigInt(ipPart);
-  if (ipBig === null) return null;
-  const prefix = prefixPart === undefined ? 128 : Number(prefixPart);
-  if (!Number.isInteger(prefix) || prefix < 0 || prefix > 128) return null;
-  const shift = BigInt(128 - prefix);
-  const blockSize = 1n << shift;
-  const start = (ipBig >> shift) << shift;
-  const end = start + blockSize - 1n;
-  if (end < GLOBAL_V6_START || start > GLOBAL_V6_END) return null;
-  return [start < GLOBAL_V6_START ? GLOBAL_V6_START : start, end > GLOBAL_V6_END ? GLOBAL_V6_END : end];
-}
-
-function buildIpv6ComplementCidrs(excludeList) {
-  const ranges = [];
-  for (const entry of excludeList) {
-    const r = parseIpv6CidrRange(entry);
-    if (r) ranges.push(r);
-  }
-  ranges.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
-
-  const merged = [];
-  for (const r of ranges) {
-    if (!merged.length || r[0] > merged[merged.length - 1][1] + 1n) {
-      merged.push([r[0], r[1]]);
-    } else if (r[1] > merged[merged.length - 1][1]) {
-      merged[merged.length - 1][1] = r[1];
-    }
-  }
-
-  const allowedGaps = [];
-  let cursor = GLOBAL_V6_START;
-  for (const [exStart, exEnd] of merged) {
-    if (cursor < exStart) {
-      allowedGaps.push([cursor, exStart - 1n]);
-    }
-    if (exEnd + 1n > cursor) cursor = exEnd + 1n;
-  }
-  if (cursor <= GLOBAL_V6_END) {
-    allowedGaps.push([cursor, GLOBAL_V6_END]);
-  }
-
-  const cidrs = [];
-  for (const [gapStart, gapEnd] of allowedGaps) {
-    let lo = gapStart;
-    while (lo <= gapEnd) {
-      let maxK = 0;
-      for (let k = 125; k >= 0; k--) {
-        const size = 1n << BigInt(k);
-        if ((lo & (size - 1n)) === 0n && lo + size - 1n <= gapEnd) {
-          maxK = k;
-          break;
-        }
-      }
-      const size = 1n << BigInt(maxK);
-      cidrs.push(`${bigIntToIpv6(lo)}/${128 - maxK}`);
-      lo += size;
-    }
-  }
-  return { cidrs, mergedExcludes: merged };
-}
-
-function runCidrSelfTest() {
-  // 1. IPv4 test
-  const v4Excludes = [
-    "127.0.0.0/8",
-    "169.254.0.0/16",
-    "224.0.0.0/4",
-    "255.255.255.255/32",
-    "45.90.28.0/24",
-    "45.90.30.0/24",
-    "192.168.1.1",
-    "104.18.0.1"
-  ];
-  const { cidrs: v4Cidrs, mergedExcludes: v4Ex } = buildIpv4ComplementCidrs(v4Excludes);
-  const v4CompRanges = v4Cidrs.map(parseCidrRange);
-  let totalV4Comp = 0;
-  for (let i = 0; i < v4CompRanges.length; i++) {
-    const [s, e] = v4CompRanges[i];
-    totalV4Comp += e - s + 1;
-    if (i > 0 && v4CompRanges[i - 1][1] >= s) throw new Error(`Overlapping IPv4 complement at ${i}`);
-  }
-  let totalV4Ex = 0;
-  for (const [s, e] of v4Ex) totalV4Ex += e - s + 1;
-  if (totalV4Comp + totalV4Ex !== 2 ** 32) throw new Error("IPv4 space coverage mismatch");
-  const inV4 = (ip) => {
-    const n = ipv4ToUint32(ip);
-    return v4CompRanges.some(([s, e]) => n >= s && n <= e);
-  };
-  for (const ex of ["127.0.0.1", "45.90.28.5", "192.168.1.1", "104.18.0.1", "224.0.0.251"]) {
-    if (inV4(ex)) throw new Error(`Excluded IPv4 ${ex} leaked`);
-  }
-  for (const blk of ["1.1.1.1", "8.8.8.8", "93.184.216.34", "192.168.1.50"]) {
-    if (!inV4(blk)) throw new Error(`Regular IPv4 ${blk} missing`);
-  }
-  console.log(`IPV4_CIDR_OK (${v4Cidrs.length} CIDRs covering ${totalV4Comp} IPs)`);
-
-  // 2. IPv6 test
-  const v6Excludes = ["2a07:a8c0::/32", "2a07:a8c1::/32", "2606:4700::6812:1234"];
-  const { cidrs: v6Cidrs, mergedExcludes: v6Ex } = buildIpv6ComplementCidrs(v6Excludes);
-  const v6CompRanges = v6Cidrs.map(parseIpv6CidrRange);
-  let totalV6Comp = 0n;
-  for (let i = 0; i < v6CompRanges.length; i++) {
-    const [s, e] = v6CompRanges[i];
-    totalV6Comp += e - s + 1n;
-    if (i > 0 && v6CompRanges[i - 1][1] >= s) throw new Error(`Overlapping IPv6 complement at ${i}`);
-  }
-  let totalV6Ex = 0n;
-  for (const [s, e] of v6Ex) totalV6Ex += e - s + 1n;
-  if (totalV6Comp + totalV6Ex !== 1n << 125n) throw new Error("IPv6 2000::/3 coverage mismatch");
-  const inV6 = (ip) => {
-    const n = ipv6ToBigInt(ip);
-    return v6CompRanges.some(([s, e]) => n >= s && n <= e);
-  };
-  for (const ex of ["2a07:a8c0::1", "2a07:a8c1::ff", "2606:4700::6812:1234"]) {
-    if (inV6(ex)) throw new Error(`Excluded IPv6 ${ex} leaked`);
-  }
-  for (const blk of ["2001:4860:4860::8888", "2607:f8b0:4005:80b::200e"]) {
-    if (!inV6(blk)) throw new Error(`Regular IPv6 ${blk} missing`);
-  }
-  console.log(`IPV6_CIDR_OK (${v6Cidrs.length} CIDRs over 2000::/3)`);
-  process.exit(0);
-}
 
 if (isTestCidr) {
   runCidrSelfTest();
 }
 
-if (!isServeOnly && isPlaceholderKey(supabaseKey)) {
+if (isPlaceholderKey(supabaseKey)) {
   console.error("ERROR: Missing or placeholder SUPABASE_SERVICE_KEY environment variable.");
   console.error(`Save it in ${ENV_LOCAL_PATH} or run in PowerShell:`);
-  console.error('  $env:SUPABASE_SERVICE_KEY="sb_secret_..."; node gateway-agent-win.mjs --check');
+  console.error('  $env:SUPABASE_SERVICE_KEY="sb_secret_..."; node gateway/windows/gateway-agent-win.mjs --check');
   process.exit(1);
 }
 
@@ -354,11 +57,16 @@ const SB_HEADERS = {
 };
 
 function runPs(script) {
-  const encoded = Buffer.from(script, "utf16le").toString("base64");
-  return execSync(`powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`, {
-    encoding: "utf8",
-    windowsHide: true
-  }).trim();
+  const tmpFile = path.join(os.tmpdir(), `studyshield-ps-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString("hex")}.ps1`);
+  fs.writeFileSync(tmpFile, `$ProgressPreference = 'SilentlyContinue'\n${script}\n`, "utf8");
+  try {
+    return execSync(`powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "${tmpFile}"`, {
+      encoding: "utf8",
+      windowsHide: true
+    }).trim();
+  } finally {
+    try { fs.unlinkSync(tmpFile); } catch {}
+  }
 }
 
 function readWindowsSnapshot() {
@@ -460,40 +168,24 @@ if (isCheckMode) {
   await runCheck();
 }
 
-function readRequestBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on("data", (c) => chunks.push(c));
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", reject);
-  });
-}
-
-function serveLocalFile(res, filename, contentType) {
-  const filePath = path.join(WEB_DIR, filename);
-  const content = fs.readFileSync(filePath, "utf8");
-  res.writeHead(200, { "Content-Type": contentType });
-  res.end(content);
-}
-
 function startLocalPortalServer() {
   const server = http.createServer(async (req, res) => {
     try {
       const reqUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost:8787"}`);
       const pathname = reqUrl.pathname;
 
-      if (pathname === "/portal/") {
-        res.writeHead(302, { Location: "/portal" + reqUrl.search });
-        res.end();
-        return;
-      }
-      if (pathname === "/admin/") {
-        res.writeHead(302, { Location: "/admin" + reqUrl.search });
+      if (pathname === "/portal/" || pathname === "/admin/") {
+        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search });
         res.end();
         return;
       }
 
-      if (req.method === "GET" && pathname === "/") {
+      if ((req.method === "GET" || req.method === "HEAD") && pathname === "/") {
+        if (req.method === "HEAD") {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end();
+          return;
+        }
         const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
         const snap = readWindowsSnapshot();
         const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
@@ -522,51 +214,50 @@ a.sec{background:#4b5563;}</style>
         return;
       }
 
-      if (req.method === "GET" && (pathname === "/portal" || pathname === "/index.html")) {
-        serveLocalFile(res, "index.html", "text/html; charset=utf-8");
+      if ((req.method === "GET" || req.method === "HEAD") && (pathname === "/portal" || pathname === "/index.html")) {
+        serveStaticWebFile(res, WEB_DIR, "index.html", "text/html; charset=utf-8", req.method);
         return;
       }
 
       if (req.method === "GET" && (pathname === "/admin" || pathname === "/admin.html")) {
-        serveLocalFile(res, "admin.html", "text/html; charset=utf-8");
+        serveStaticWebFile(res, WEB_DIR, "admin.html", "text/html; charset=utf-8");
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/styles.css") {
+        serveStaticWebFile(res, WEB_DIR, "styles.css", "text/css; charset=utf-8");
         return;
       }
 
       if (req.method === "GET" && pathname === "/config.js") {
-        serveLocalFile(res, "config.js", "application/javascript; charset=utf-8");
+        serveStaticWebFile(res, WEB_DIR, "config.js", "application/javascript; charset=utf-8");
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/whoami") {
+        const rawIp = (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+        const snap = readWindowsSnapshot();
+        const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
+        const clientIp = isLocal ? snap.adapter.ip || rawIp : rawIp;
+        const clientMac = isLocal ? snap.adapter.mac || null : snap.ipToMac.get(rawIp) || null;
+        res.writeHead(200, {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
+          "Access-Control-Allow-Origin": "*"
+        });
+        res.end(
+          JSON.stringify({
+            ok: true,
+            ip: clientIp,
+            mac: clientMac,
+            gatewayIp: snap.adapter.gateway || "192.168.137.1"
+          })
+        );
         return;
       }
 
       if (pathname === "/.netlify/functions/policy" || pathname === "/api/policy") {
-        const body = await readRequestBody(req);
-        if (process.env.NEXTDNS_API_KEY) {
-          process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || "7c8b39";
-          const result = await policyHandler({
-            httpMethod: req.method,
-            headers: req.headers,
-            body
-          });
-          res.writeHead(result.statusCode || 200, result.headers || { "Content-Type": "application/json" });
-          res.end(result.body || "");
-          return;
-        }
-
-        const proxyHeaders = {};
-        if (req.headers.authorization) proxyHeaders.Authorization = req.headers.authorization;
-        if (req.headers["content-type"]) proxyHeaders["Content-Type"] = req.headers["content-type"];
-        const upstream = await fetch(`${PORTAL_URL}/.netlify/functions/policy`, {
-          method: req.method,
-          headers: proxyHeaders,
-          body: req.method !== "GET" && req.method !== "HEAD" ? body : undefined
-        });
-        const text = await upstream.text();
-        res.writeHead(upstream.status, {
-          "Content-Type": upstream.headers.get("content-type") || "application/json",
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization",
-          "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
-        });
-        res.end(text);
+        await handlePolicyProxy(req, res, { policyHandler, portalUrl: PORTAL_URL });
         return;
       }
 
@@ -585,45 +276,20 @@ a.sec{background:#4b5563;}</style>
   });
 }
 
-const cachedWalledGardenIps = new Set([
-  "127.0.0.0/8",
-  "169.254.0.0/16",
-  "224.0.0.0/4",
-  "255.255.255.255/32",
-  "45.90.28.0/24",
-  "45.90.30.0/24",
-  "2a07:a8c0::/32",
-  "2a07:a8c1::/32"
-]);
-let lastWalledGardenResolveAt = 0;
-
-async function resolveWalledGardenIps(selfGateway = null) {
-  if (selfGateway) cachedWalledGardenIps.add(selfGateway);
-  const now = Date.now();
-  if (now - lastWalledGardenResolveAt < WALLED_GARDEN_TTL_MS && cachedWalledGardenIps.size > 8) {
-    return [...cachedWalledGardenIps].sort();
-  }
-
-  const hosts = [
-    new URL(PORTAL_URL).hostname,
-    new URL(supabaseUrl).hostname,
-    "cdn.jsdelivr.net",
-    "dns.nextdns.io",
-    "api.nextdns.io"
-  ];
-  for (const h of hosts) {
-    try {
-      const records4 = await dns.resolve4(h);
-      records4.forEach((ip) => cachedWalledGardenIps.add(ip));
-    } catch {}
-    try {
-      const records6 = await dns.resolve6(h);
-      records6.forEach((ip) => cachedWalledGardenIps.add(ip));
-    } catch {}
-  }
-  lastWalledGardenResolveAt = now;
-  return [...cachedWalledGardenIps].sort();
-}
+const walledGarden = createWalledGardenResolver({
+  supabaseUrl,
+  portalUrl: PORTAL_URL,
+  initialEntries: [
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "224.0.0.0/4",
+    "255.255.255.255/32",
+    "45.90.28.0/24",
+    "45.90.30.0/24",
+    "2a07:a8c0::/32",
+    "2a07:a8c1::/32"
+  ]
+});
 
 function removeSelfBlockRule() {
   try {
@@ -812,7 +478,7 @@ async function syncGateway() {
           lastQosRate = selfPolicy.speedMbps;
         }
       } else {
-        const wgList = await resolveWalledGardenIps(selfInfo.gateway);
+        const wgList = await walledGarden.resolveIps(selfInfo.gateway);
         const { cidrs: v4Cidrs } = buildIpv4ComplementCidrs(wgList);
         const { cidrs: v6Cidrs } = buildIpv6ComplementCidrs(wgList);
         const sig = `${v4Cidrs.join(",")}|${v6Cidrs.join(",")}`;
@@ -852,23 +518,18 @@ function cleanup() {
 process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 
-if (isServeOnly) {
-  console.log("=== StudyShield Windows Local Portal Server (--serve-only) ===");
-  startLocalPortalServer();
-} else {
-  console.log("=== StudyShield Real-Time Windows Gateway Agent ===");
-  const initSnap = readWindowsSnapshot();
-  if (!initSnap.isAdmin) {
-    console.error("ERROR: Must run PowerShell as Administrator so Windows Firewall rules can be enforced.");
-    console.error("Right-click Windows PowerShell -> Run as administrator, then run again.");
-    process.exit(1);
-  }
-  if (!initSnap.fwEnabled) {
-    console.warn("WARNING: Windows Defender Firewall is currently OFF. Turn it ON for MAC NAC blocking to take effect.");
-  }
-  removeSelfBlockRule();
-  console.log(`Detected Adapter : ${initSnap.adapter.name || "unknown"} | IP: ${initSnap.adapter.ip || "none"} | MAC: ${initSnap.adapter.mac || "unknown"}`);
-  startLocalPortalServer();
-  setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
-  syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
+console.log("=== StudyShield Real-Time Windows Gateway Agent ===");
+const initSnap = readWindowsSnapshot();
+if (!initSnap.isAdmin) {
+  console.error("ERROR: Must run PowerShell as Administrator so Windows Firewall rules can be enforced.");
+  console.error("Right-click Windows PowerShell -> Run as administrator, then run again.");
+  process.exit(1);
 }
+if (!initSnap.fwEnabled) {
+  console.warn("WARNING: Windows Defender Firewall is currently OFF. Turn it ON for MAC NAC blocking to take effect.");
+}
+removeSelfBlockRule();
+console.log(`Detected Adapter : ${initSnap.adapter.name || "unknown"} | IP: ${initSnap.adapter.ip || "none"} | MAC: ${initSnap.adapter.mac || "unknown"}`);
+startLocalPortalServer();
+setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
+syncGateway().catch((err) => console.error("[Startup Sync Error]", err.message));
