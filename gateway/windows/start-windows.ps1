@@ -13,6 +13,11 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
+if ($args -contains "--restore-dns") {
+  node "$PSScriptRoot\gateway-agent-win.mjs" --restore-dns
+  exit $LASTEXITCODE
+}
+
 $envLocal = Join-Path $PSScriptRoot "..\..\.env.local"
 if (-not $env:SUPABASE_SERVICE_KEY -and -not (Test-Path $envLocal)) {
   $env:SUPABASE_SERVICE_KEY = (Read-Host "Paste SUPABASE_SERVICE_KEY").Trim()
@@ -29,5 +34,5 @@ if ($LASTEXITCODE -ne 0) {
   exit $LASTEXITCODE
 }
 
-Write-Host "`nStarting StudyShield Windows Gateway Agent (press Ctrl+C to stop and clean up rules)..." -ForegroundColor Green
-node "$PSScriptRoot\gateway-agent-win.mjs"
+Write-Host "`nStarting StudyShield Windows Hotspot & NAC Agent (press Ctrl+C to stop and restore DNS/firewall)..." -ForegroundColor Green
+node "$PSScriptRoot\gateway-agent-win.mjs" @args

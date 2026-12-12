@@ -405,12 +405,12 @@
       </div>
 
       <div class="info-box">
-        <strong>Easiest way (on the dorm Wi-Fi):</strong> open <a href="http://192.168.2.1:8787/" target="_blank">http://192.168.2.1:8787</a>. The gateway reads your real MAC for you, so you cannot mistype it.<br /><br />
+        <strong>Easiest way (on the dorm Wi-Fi):</strong> open <a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank">http://192.168.2.1:8787</a>. The gateway reads your real MAC for you, so you cannot mistype it.<br /><br />
         <strong>Or find your Wi-Fi MAC Address manually:</strong><br />
         • <strong>macOS:</strong> System Settings → Wi-Fi → Details → Hardware MAC Address<br />
         • <strong>Windows:</strong> Settings → Network & Internet → Wi-Fi → Hardware properties (Physical address)<br />
         • <strong>iOS / Android:</strong> Wi-Fi Settings → Tap connected network → Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC<br /><br />
-        <strong>For seamless HTTPS block-page redirects (no browser extension):</strong> install the one-time StudyShield Campus Root CA from <a href="http://192.168.2.1:8787/ca.crt" target="_blank">http://192.168.2.1:8787/ca.crt</a>.
+        <strong>For seamless HTTPS block-page redirects (no browser extension):</strong> install the one-time StudyShield Campus Root CA from <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank">http://192.168.2.1:8787/ca.crt</a>.
       </div>
 
       <section class="ticket-box">
@@ -620,6 +620,12 @@
 
       const host = window.location.hostname;
       if (/^(192\.168\.|10\.|localhost$|127\.0\.0\.1$)/.test(host)) {
+        const localBase = window.location.origin;
+        const helperEl = document.getElementById("localHelperLink");
+        const caEl = document.getElementById("localCaLink");
+        if (helperEl) { helperEl.href = `${localBase}/`; helperEl.textContent = localBase; }
+        if (caEl) { caEl.href = `${localBase}/ca.crt`; caEl.textContent = `${localBase}/ca.crt`; }
+
         const who = await fetchJsonWithTimeout("/api/whoami", 1500);
         if (who && who.ok) {
           if (who.ip && who.ip !== "127.0.0.1" && who.ip !== "::1") localIp = who.ip;

@@ -84,21 +84,28 @@ Create `.env.local` in the `studyshield-id` root (never commit this file):
 Set-Content -Path .env.local -Value "SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>"
 ```
 
-### 3. Run the Windows Gateway Agent (Admin PowerShell)
+### 3. Run the Windows Hotspot & NAC Agent (Admin PowerShell)
 1. Right-click **Start** -> **Terminal (Admin)** or **Windows PowerShell (Admin)**.
 2. Change into the `studyshield-id` directory and run:
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass
 .\gateway\windows\start-windows.ps1
 ```
-This runs `node gateway\windows\gateway-agent-win.mjs --check` first, then starts the local helper (`http://localhost:8787/`) and live 3-second Supabase NAC/QoS sync loop.
+3. **Turn ON Windows Mobile Hotspot AFTER starting the script** (or if Mobile Hotspot was already ON, toggle it **OFF -> ON** once).
+   - StudyShield automatically binds DNS (`:53`), Captive Portal HTTP (`:80`), Campus CA HTTPS (`:443`), and Portal (`:8787`), opens inbound Windows Firewall ports, and routes Windows ICS upstream DNS through StudyShield — **phones need ZERO manual DNS configuration**.
 
-### 4. Register & Approve the Device
-1. Open `http://localhost:8787/` (auto-detects your Wi-Fi IP and MAC) or `https://studyshield-id.netlify.app` -> **2. Register Device (MAC)** and submit your Student NIM + MAC.
-2. In `https://studyshield-id.netlify.app/admin` (**Panel 2**), click **Approve** and set speed cap / quota.
-3. Press **`Ctrl+C`** in Admin PowerShell when done — StudyShield automatically removes its temporary firewall and QoS policies on exit.
+### 4. Phone Captive Portal Popup & Content Blocking
+1. **Automatic Popup on Unregistered / Blocked Phones**: Connect a phone to the Windows Mobile Hotspot — iOS/Android automatically pops up **"Sign in to Wi-Fi network"** showing `http://192.168.137.1:8787/portal?tab=mac&captive=1` with the phone's MAC pre-filled! *(Note: if the phone is already `approved` in `/admin`, it skips the popup and connects directly; click **Block** or delete it in `/admin` to demo the popup again.)*
+2. **Approve & Manage QoS**: Approve the phone in `https://studyshield-id.netlify.app/admin` (**Panel 2**) — the captive popup closes automatically and blocked domains (`tiktok.com`, `netflix.com`, etc.) redirect to `https://studyshield-id.netlify.app/?domain=...`.
+3. *(Optional 1-time per phone for `https://` redirect without SSL warning)*: Open `http://192.168.137.1:8787/ca.crt` on the phone and trust `StudyShield Campus Root CA` (requires Git for Windows / OpenSSL on the Windows laptop).
+4. Press **`Ctrl+C`** in Admin PowerShell when done — StudyShield automatically restores original Windows DNS settings and removes temporary firewall/QoS rules. *(If PowerShell was closed abruptly, run `.\gateway\windows\start-windows.ps1 --restore-dns` to recover.)*
 
 ### Notes & Troubleshooting
 - **Firewall Command Limit Fixed**: `gateway-agent-win.mjs` executes PowerShell scripts via temporary `.ps1` files (`os.tmpdir()`) instead of Base64 `-EncodedCommand` so dual-stack CIDR firewall rules never hit `cmd.exe`'s 8,191-character limit.
+- **Verify Windows Agent Tests**:
+  ```powershell
+  node gateway\windows\gateway-agent-win.mjs --test-cidr
+  node gateway\windows\gateway-agent-win.mjs --test-hotspot
+  ```
+- **DNS-Only Mode (No MAC Popup Gate)**: Run `.\gateway\windows\start-windows.ps1 --dns-only`.
 - **Upload QoS on Windows Home**: `New-NetQosPolicy` requires Windows Pro/Enterprise (upload-only). Use the macOS gateway hotspot for full bidirectional bandwidth shaping.
-- **Connecting Windows as a Hotspot Client (DNS + HTTPS Redirect)**: When connecting Windows to the macOS StudyShield hotspot (`bridge100`), open `http://192.168.2.1:8787/ca.crt`, double-click `studyshield-ca.crt`, choose **Install Certificate -> Local Machine -> Trusted Root Certification Authorities**.

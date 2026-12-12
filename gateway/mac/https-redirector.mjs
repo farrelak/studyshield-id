@@ -25,6 +25,36 @@ const domainContextCache = new Map();
 let cachedCaPem = null;
 let cachedLeafKeyPem = null;
 let defaultSecureContext = null;
+let resolvedOpenSslBin = undefined;
+
+export function findOpenSslBinary() {
+  if (resolvedOpenSslBin !== undefined) return resolvedOpenSslBin;
+  const candidates =
+    process.platform === "win32"
+      ? [
+          "openssl",
+          "C:\\Program Files\\Git\\usr\\bin\\openssl.exe",
+          "C:\\Program Files\\Git\\mingw64\\bin\\openssl.exe",
+          "C:\\Program Files (x86)\\Git\\usr\\bin\\openssl.exe"
+        ]
+      : ["openssl"];
+  for (const bin of candidates) {
+    try {
+      if (bin.includes("\\") && !fs.existsSync(bin)) continue;
+      execFileSync(bin, ["version"], { stdio: "ignore", windowsHide: true });
+      resolvedOpenSslBin = bin;
+      return bin;
+    } catch {}
+  }
+  resolvedOpenSslBin = null;
+  return null;
+}
+
+function requireOpenSslBinary() {
+  const bin = findOpenSslBinary();
+  if (!bin) throw new Error("OpenSSL binary not found (install Git for Windows or OpenSSL)");
+  return bin;
+}
 
 function sanitizeHostname(rawHost) {
   const host = String(rawHost || "").split(":")[0].toLowerCase().replace(/\.+$/, "").trim();
@@ -63,17 +93,18 @@ function signLeafCert(commonName, extBody) {
   const outPath = path.join(os.tmpdir(), `ss_leaf_${nonce}.crt`);
 
   try {
+    const opensslBin = requireOpenSslBinary();
     fs.writeFileSync(extPath, extBody + "\n", { encoding: "utf8", mode: 0o600 });
     execFileSync(
-      "openssl",
+      opensslBin,
       ["req", "-new", "-key", LEAF_KEY_PATH, "-subj", `/CN=${commonName}`, "-out", csrPath],
-      { stdio: "ignore" }
+      { stdio: "ignore", windowsHide: true }
     );
     const serialArgs = fs.existsSync(CA_SERIAL_PATH)
       ? ["-CAserial", CA_SERIAL_PATH]
       : ["-CAcreateserial", "-CAserial", CA_SERIAL_PATH];
     execFileSync(
-      "openssl",
+      opensslBin,
       [
         "x509",
         "-req",
@@ -92,7 +123,7 @@ function signLeafCert(commonName, extBody) {
         "-extfile",
         extPath
       ],
-      { stdio: "ignore" }
+      { stdio: "ignore", windowsHide: true }
     );
     return fs.readFileSync(outPath, "utf8");
   } finally {
@@ -128,8 +159,9 @@ export function ensureCampusCa() {
         ].join("\n") + "\n",
         { encoding: "utf8", mode: 0o600 }
       );
+      const opensslBin = requireOpenSslBinary();
       execFileSync(
-        "openssl",
+        opensslBin,
         [
           "req",
           "-x509",
@@ -146,7 +178,7 @@ export function ensureCampusCa() {
           "-config",
           caConfPath
         ],
-        { stdio: "ignore" }
+        { stdio: "ignore", windowsHide: true }
       );
       fs.chmodSync(CA_KEY_PATH, 0o600);
       fs.chmodSync(CA_CERT_PATH, 0o644);
@@ -158,7 +190,8 @@ export function ensureCampusCa() {
   }
 
   if (!fs.existsSync(LEAF_KEY_PATH)) {
-    execFileSync("openssl", ["genrsa", "-out", LEAF_KEY_PATH, "2048"], { stdio: "ignore" });
+    const opensslBin = requireOpenSslBinary();
+    execFileSync(opensslBin, ["genrsa", "-out", LEAF_KEY_PATH, "2048"], { stdio: "ignore", windowsHide: true });
     fs.chmodSync(LEAF_KEY_PATH, 0o600);
   }
 
@@ -203,6 +236,18 @@ export function ensureMacSystemTrustCa() {
   }
 }
 
+export function ensureWindowsSystemTrustCa() {
+  ensureCampusCa();
+  try {
+    execFileSync("certutil", ["-addstore", "-f", "Root", CA_CERT_PATH], { stdio: "ignore", windowsHide: true });
+    console.log("[Campus CA] Trusted StudyShield Campus Root CA in Windows Local Machine Root store");
+    return true;
+  } catch (err) {
+    console.warn(`[Campus CA Warning] Could not add CA to Windows Root store (${err.message})`);
+    return false;
+  }
+}
+
 export function getDomainSecureContext(servername) {
   if (!cachedCaPem || !cachedLeafKeyPem || !defaultSecureContext) {
     ensureCampusCa();
@@ -242,6 +287,8 @@ export function startHttpsRedirectServer({
   isDnsOnlyMode,
   readHotspotClients,
   getLiveApprovedIps,
+  getClientMac = null,
+  isUnapprovedClient = null,
   counters,
   recordEvent
 }) {
@@ -267,13 +314,16 @@ export function startHttpsRedirectServer({
         const sniHost = String(req.socket?.servername || "").toLowerCase().trim();
         const rawHost = headerHost || sniHost || "blocked-site";
         const rawIp = (req.socket?.remoteAddress || "").replace(/^::ffff:/, "");
-        const { ipToMac } = readHotspotClients(hotspotIface);
-        const clientMac = ipToMac.get(rawIp);
+        const clientMac = getClientMac
+          ? getClientMac(rawIp)
+          : (readHotspotClients ? readHotspotClients(hotspotIface).ipToMac.get(rawIp) : null);
         const macParam = clientMac ? `&mac=${encodeURIComponent(clientMac)}` : "";
-        const liveApprovedIps = getLiveApprovedIps();
+        const unapproved = isUnapprovedClient
+          ? isUnapprovedClient(rawIp)
+          : !alwaysRedirectToPortal && !isDnsOnlyMode && !(getLiveApprovedIps ? getLiveApprovedIps().has(rawIp) : false);
 
         let target;
-        if (!alwaysRedirectToPortal && !isDnsOnlyMode && !liveApprovedIps.has(rawIp)) {
+        if (unapproved) {
           target = `http://${currentGatewayIp}:8787/portal?tab=mac&captive=1${macParam}`;
         } else {
           const blockedDomain = cleanHost(rawHost) || rawHost;
@@ -300,6 +350,10 @@ export function startHttpsRedirectServer({
       }
     }
   );
+
+  server.on("error", (err) => {
+    console.warn(`[HTTPS Redirect Warning] Could not bind ${bindHost}:${port} (${err.message})`);
+  });
 
   server.listen(port, bindHost, () => {
     if (port === 0) return;

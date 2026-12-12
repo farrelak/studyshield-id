@@ -38,6 +38,17 @@ export const DOH_CANARY_DOMAINS = new Set([
   "mask-h2.icloud.com"
 ]);
 
+export const CAPTIVE_PROBE_HOSTS = new Set([
+  "captive.apple.com",
+  "connectivitycheck.gstatic.com",
+  "clients3.google.com",
+  "connectivitycheck.android.com",
+  "www.msftconnecttest.com",
+  "www.msftncsi.com",
+  "detectportal.firefox.com",
+  "nmcheck.gnome.org"
+]);
+
 export const WALLED_GARDEN_HOST_SET = new Set([
   "studyshield-id.netlify.app",
   "szcrgwpuxbbsaejtucvi.supabase.co",
@@ -197,21 +208,25 @@ export function hasZeroIpv4Answer(replyBuf, questionEnd) {
   return extractIpv4AnswersFromDns(replyBuf, questionEnd).includes("0.0.0.0");
 }
 
-export async function forwardDnsToUpstream(queryBuf) {
-  try {
-    const res = await fetch(NEXTDNS_DOH_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/dns-message",
-        Accept: "application/dns-message"
-      },
-      body: queryBuf,
-      signal: AbortSignal.timeout(2500)
-    });
-    if (res.ok) {
-      return Buffer.from(await res.arrayBuffer());
-    }
-  } catch {}
+export async function forwardDnsToUpstream(queryBuf, qname = "") {
+  const host = cleanHost(qname);
+  const skipDoh = host === "dns.nextdns.io" || host === "api.nextdns.io" || host.endsWith(".nextdns.io");
+  if (!skipDoh) {
+    try {
+      const res = await fetch(NEXTDNS_DOH_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/dns-message",
+          Accept: "application/dns-message"
+        },
+        body: queryBuf,
+        signal: AbortSignal.timeout(2500)
+      });
+      if (res.ok) {
+        return Buffer.from(await res.arrayBuffer());
+      }
+    } catch {}
+  }
 
   return new Promise((resolve) => {
     const sock = dgram.createSocket("udp4");
@@ -238,6 +253,7 @@ export function createDnsProxyController({
   getGatewayIp,
   isHotspotActive,
   isDomainBlocked,
+  shouldInterceptCaptiveProbe = null,
   onWalledGardenIp,
   counters,
   recordEvent
@@ -245,12 +261,13 @@ export function createDnsProxyController({
   let loopbackServer = null;
   let hotspotServer = null;
   let hotspotBoundIp = null;
+  const extraSockets = new Map();
 
   async function handleMessage(sock, msg, rinfo) {
     try {
       const parsed = parseDnsQuery(msg);
       if (!parsed || !parsed.qname) return;
-      counters.dnsQueriesTotal += 1;
+      if (counters) counters.dnsQueriesTotal += 1;
 
       if (DOH_CANARY_DOMAINS.has(parsed.qname) || DOH_CANARY_DOMAINS.has(cleanHost(parsed.qname))) {
         const nxReply = buildDnsNxdomainResponse(msg, parsed);
@@ -258,30 +275,45 @@ export function createDnsProxyController({
         return;
       }
 
-      if (isDomainBlocked(parsed.qname)) {
+      if (
+        shouldInterceptCaptiveProbe &&
+        CAPTIVE_PROBE_HOSTS.has(parsed.qname) &&
+        shouldInterceptCaptiveProbe(parsed.qname)
+      ) {
         const sinkIp = getGatewayIp();
-        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 5);
+        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 3);
         sock.send(reply, rinfo.port, rinfo.address);
-        counters.dnsSinkholeHits += 1;
         if (parsed.qtype === 1) {
-          console.log(`[DNS Sinkhole] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
-          recordEvent("dns_sinkhole", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
+          console.log(`[Captive DNS] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
+          if (recordEvent) recordEvent("captive_dns", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
         }
         return;
       }
 
-      const upstreamReply = await forwardDnsToUpstream(msg);
+      if (isDomainBlocked(parsed.qname)) {
+        const sinkIp = getGatewayIp();
+        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 5);
+        sock.send(reply, rinfo.port, rinfo.address);
+        if (counters) counters.dnsSinkholeHits += 1;
+        if (parsed.qtype === 1) {
+          console.log(`[DNS Sinkhole] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
+          if (recordEvent) recordEvent("dns_sinkhole", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
+        }
+        return;
+      }
+
+      const upstreamReply = await forwardDnsToUpstream(msg, parsed.qname);
       if (upstreamReply) {
         if (parsed.qtype === 1 && hasZeroIpv4Answer(upstreamReply, parsed.questionEnd)) {
           const sinkIp = getGatewayIp();
           const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 5);
           sock.send(reply, rinfo.port, rinfo.address);
-          counters.dnsSinkholeHits += 1;
+          if (counters) counters.dnsSinkholeHits += 1;
           console.log(`[DNS Sinkhole (Upstream 0.0.0.0)] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
-          recordEvent("dns_sinkhole_upstream", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
+          if (recordEvent) recordEvent("dns_sinkhole_upstream", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
           return;
         }
-        counters.dnsUpstreamForwards += 1;
+        if (counters) counters.dnsUpstreamForwards += 1;
         if (WALLED_GARDEN_HOST_SET.has(parsed.qname.toLowerCase()) && onWalledGardenIp) {
           for (const ip of extractIpv4AnswersFromDns(upstreamReply, parsed.questionEnd)) {
             onWalledGardenIp(ip);
@@ -290,6 +322,31 @@ export function createDnsProxyController({
         sock.send(upstreamReply, rinfo.port, rinfo.address);
       }
     } catch {}
+  }
+
+  function bindExtraSocket(targetIp, port = 53, { quiet = false } = {}) {
+    if (!targetIp) return null;
+    const key = `${targetIp}:${port}`;
+    if (extraSockets.has(key)) return extraSockets.get(key);
+    const sock = dgram.createSocket("udp4");
+    extraSockets.set(key, sock);
+    sock.on("message", (msg, rinfo) => handleMessage(sock, msg, rinfo));
+    sock.on("error", (err) => {
+      if (!quiet) console.warn(`[DNS Listener (${key})] ${err.message}`);
+      if (extraSockets.get(key) === sock) extraSockets.delete(key);
+      try { sock.close(); } catch {}
+    });
+    sock.bind(port, targetIp, () => {
+      console.log(`DNS Proxy  : udp://${targetIp}:${port} (NextDNS DoH + sinkhole)`);
+    });
+    return sock;
+  }
+
+  function closeExtraSockets() {
+    for (const sock of extraSockets.values()) {
+      try { sock.close(); } catch {}
+    }
+    extraSockets.clear();
   }
 
   function closeHotspotSocket() {
@@ -345,12 +402,15 @@ export function createDnsProxyController({
     } catch {}
     loopbackServer = null;
     closeHotspotSocket();
+    closeExtraSockets();
   }
 
   return {
     start,
     ensureHotspotSocket,
     closeHotspotSocket,
+    bindExtraSocket,
+    closeExtraSockets,
     handleMessage,
     closeAll
   };
