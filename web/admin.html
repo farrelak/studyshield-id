@@ -521,7 +521,7 @@
       document.getElementById("signOutBtn").classList.remove("hidden");
       loadAllData();
       renderRulesTable();
-      if (!pollTimer) pollTimer = setInterval(() => { if (adminUnlocked) loadAllData(); }, 3000);
+      if (!pollTimer) pollTimer = setInterval(() => { if (adminUnlocked) loadAllData(); }, 2000);
       if (!countdownTimer) countdownTimer = setInterval(() => { if (adminUnlocked) tickTimedPermissions(); }, 1000);
     }
 
@@ -900,34 +900,49 @@
       }
     }
 
-    async function expireAndDeleteTicket(ticket) {
+    async function expireAndDeleteTicket(ticket, { revokeAllForDomain = false } = {}) {
       if (processingIds.has(ticket.id)) return;
-      processingIds.add(ticket.id);
 
       const cleaned = cleanDomain(ticket.domain);
+      const matchingTickets = revokeAllForDomain && cleaned
+        ? currentTickets.filter((x) => String(x.id) === String(ticket.id) || (x.status === "approved" && cleanDomain(x.domain) === cleaned))
+        : [ticket];
+      const idsToDelete = [...new Set(matchingTickets.map((x) => x.id))];
+      idsToDelete.forEach((tid) => processingIds.add(tid));
+
       const statusEl = document.getElementById("apiSyncStatus");
+      const hadApproved = matchingTickets.some((x) => x.status === "approved");
 
-      if (ticket.status === "approved") {
-        statusEl.textContent = `Time expired for ${cleaned} — revoking & deleting...`;
+      // Optimistically remove immediately so UI & Supabase gateway feed update with zero NextDNS lag
+      idsToDelete.forEach((tid) => { delete selectedDurations[tid]; });
+      currentTickets = currentTickets.filter((x) => !idsToDelete.includes(x.id));
+      const stillApprovedSameDomain = currentTickets.some((x) => x.status === "approved" && cleanDomain(x.domain) === cleaned);
+      if (hadApproved && !stillApprovedSameDomain) {
         approvedDomainsSet.delete(cleaned);
-        const bridgeRes = await callNextDnsBridge("block", [cleaned]);
-        if (!bridgeRes || !bridgeRes.ok) {
-          const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
-          statusEl.textContent = `NextDNS revoke error: ${errMsg}`;
-        }
-        renderRulesTable();
       }
-
-      if (supabaseClient) {
-        await supabaseClient.from("unblock_requests").delete().eq("id", ticket.id);
-      }
-
-      delete selectedDurations[ticket.id];
-      currentTickets = currentTickets.filter((x) => x.id !== ticket.id);
-      processingIds.delete(ticket.id);
       lastTicketsSnapshot = "";
       renderTicketsTable(true);
-      statusEl.textContent = `Expired entry ${ticket.ticket_code} revoked & removed`;
+      renderRulesTable();
+      updateVisualAnalytics();
+
+      try {
+        const dbPromise = supabaseClient
+          ? supabaseClient.from("unblock_requests").delete().in("id", idsToDelete)
+          : Promise.resolve();
+        const ndPromise = hadApproved && !stillApprovedSameDomain
+          ? (statusEl.textContent = `Revoking ${cleaned} immediately...`, callNextDnsBridge("block", [cleaned]))
+          : Promise.resolve({ ok: true });
+
+        const [, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+        if (hadApproved && !stillApprovedSameDomain && (!bridgeRes || !bridgeRes.ok)) {
+          const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+          statusEl.textContent = `Gateway revoked ${cleaned} (NextDNS warning: ${errMsg})`;
+        } else {
+          statusEl.textContent = `Entry ${ticket.ticket_code} revoked & removed`;
+        }
+      } finally {
+        idsToDelete.forEach((tid) => processingIds.delete(tid));
+      }
     }
 
     async function purgeAllTickets() {
@@ -1071,7 +1086,7 @@
 
     function expireAndDeleteTicketById(id) {
       const ticket = currentTickets.find((x) => String(x.id) === String(id));
-      if (ticket) expireAndDeleteTicket(ticket);
+      if (ticket) expireAndDeleteTicket(ticket, { revokeAllForDomain: true });
     }
 
     async function handleTicketDecision(id, domain, decision) {
@@ -1082,38 +1097,43 @@
         const durationMinutes = durSelect ? parseFloat(durSelect.value) : 0.25;
         const ttlMs = decision === "approved" ? durationMinutes * 60 * 1000 : 15 * 1000;
         const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
+        const cleaned = cleanDomain(domain);
+        const statusEl = document.getElementById("apiSyncStatus");
 
         if (decision === "approved") {
-          const cleaned = cleanDomain(domain);
           approvedDomainsSet.add(cleaned);
-          const statusEl = document.getElementById("apiSyncStatus");
-          statusEl.textContent = `Syncing ${cleaned} with NextDNS...`;
-          const bridgeRes = await callNextDnsBridge("allow", [cleaned]);
+          statusEl.textContent = `Granting ${cleaned} immediately...`;
+        }
+
+        // Write Supabase immediately in parallel with NextDNS so gateway unblocks in < 1 second
+        const dbPromise = supabaseClient
+          ? supabaseClient
+              .from("unblock_requests")
+              .update({
+                status: decision,
+                duration_minutes: decision === "approved" ? Math.ceil(durationMinutes) : 0,
+                expires_at: expiresAtIso,
+                reviewed_by: "Admin-01",
+                updated_at: new Date().toISOString()
+              })
+              .eq("id", id)
+          : Promise.resolve();
+        const ndPromise = decision === "approved" ? callNextDnsBridge("allow", [cleaned]) : Promise.resolve({ ok: true });
+
+        const [, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+        if (decision === "approved") {
           if (bridgeRes && bridgeRes.ok) {
-            statusEl.textContent = `NextDNS allow synced for ${cleaned}`;
+            statusEl.textContent = `Access active & NextDNS synced for ${cleaned}`;
           } else {
             const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
-            statusEl.textContent = `NextDNS sync error: ${errMsg}`;
-            alert(`NextDNS sync failed: ${errMsg}`);
+            statusEl.textContent = `Gateway granted ${cleaned} (NextDNS warning: ${errMsg})`;
           }
         }
 
-        if (supabaseClient) {
-          await supabaseClient
-            .from("unblock_requests")
-            .update({
-              status: decision,
-              duration_minutes: decision === "approved" ? Math.ceil(durationMinutes) : 0,
-              expires_at: expiresAtIso,
-              reviewed_by: "Admin-01",
-              updated_at: new Date().toISOString()
-            })
-            .eq("id", id);
-        }
-
         lastTicketsSnapshot = "";
-        loadTickets();
+        await loadTickets();
         renderRulesTable();
+        updateVisualAnalytics();
       } finally {
         processingIds.delete(id);
       }
@@ -1259,7 +1279,13 @@
 
     async function setDeviceStatus(id, status) {
       if (!supabaseClient) return;
-      lastDevicesSnapshot = "";
+      const targetDev = currentDevices.find((d) => String(d.id) === String(id));
+      if (targetDev) {
+        targetDev.status = status;
+        lastDevicesSnapshot = "";
+        renderDevicesTable(true);
+        updateVisualAnalytics();
+      }
       await supabaseClient
         .from("registered_devices")
         .update({ status, updated_at: new Date().toISOString() })
@@ -1348,28 +1374,34 @@
       if (!rule) return;
       rule.is_blocked = !rule.is_blocked;
       const action = rule.is_blocked ? "block" : "allow";
-      const bridgeRes = await callNextDnsBridge(action, rule.domains);
       const statusEl = document.getElementById("apiSyncStatus");
-      if (bridgeRes && bridgeRes.ok) {
-        statusEl.textContent = `NextDNS ${action} synced for ${rule.rule_key}`;
-      } else {
-        const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
-        statusEl.textContent = `NextDNS sync error: ${errMsg}`;
-        alert(`NextDNS sync failed: ${errMsg}`);
-      }
-      if (supabaseClient) {
-        const { error } = await supabaseClient
-          .from("policy_rules")
-          .update({ is_blocked: rule.is_blocked, updated_at: new Date().toISOString() })
-          .eq("rule_key", ruleKey);
-        if (error) {
-          rule.is_blocked = !rule.is_blocked;
-          statusEl.textContent = `Supabase rule update error: ${error.message}`;
-          alert(`Failed to save rule change: ${error.message}`);
-        }
-      }
+      statusEl.textContent = `Applying ${action} for ${rule.rule_key}...`;
       renderRulesTable();
       updateVisualAnalytics();
+
+      const dbPromise = supabaseClient
+        ? supabaseClient
+            .from("policy_rules")
+            .update({ is_blocked: rule.is_blocked, updated_at: new Date().toISOString() })
+            .eq("rule_key", ruleKey)
+        : Promise.resolve({ error: null });
+      const ndPromise = callNextDnsBridge(action, rule.domains);
+
+      const [dbRes, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+      if (dbRes && dbRes.error) {
+        rule.is_blocked = !rule.is_blocked;
+        statusEl.textContent = `Supabase rule update error: ${dbRes.error.message}`;
+        alert(`Failed to save rule change: ${dbRes.error.message}`);
+        renderRulesTable();
+        updateVisualAnalytics();
+        return;
+      }
+      if (bridgeRes && bridgeRes.ok) {
+        statusEl.textContent = `Policy ${action} active & NextDNS synced for ${rule.rule_key}`;
+      } else {
+        const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+        statusEl.textContent = `Gateway ${action} active (NextDNS warning: ${errMsg})`;
+      }
     }
 
     function isDomainBlocked(domain) {

@@ -10,6 +10,7 @@ import {
   SAFETY_ALLOWED_DOMAINS,
   cleanHost,
   createDnsProxyController,
+  expandWithCompanionDomains,
   matchesDomainSet
 } from "./dns-proxy.mjs";
 import { ensureMacSystemTrustCa, startHttpsRedirectServer } from "./https-redirector.mjs";
@@ -41,7 +42,7 @@ const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
 const STATUS_JSON_PATH = "/tmp/studyshield_status.json";
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 1000;
 const HOSTS_FILE_PATH = "/etc/hosts";
 const HOSTS_BEGIN_MARKER = "# BEGIN STUDYSHIELD-SELF";
 const HOSTS_END_MARKER = "# END STUDYSHIELD-SELF";
@@ -194,14 +195,21 @@ if (isCheckMode) {
 }
 
 const SAFETY_ALLOWED_SET = new Set(SAFETY_ALLOWED_DOMAINS.map(cleanHost));
-let activeBlockedDomains = new Set(DEFAULT_BLOCKED_DOMAINS.map(cleanHost));
+let activeBlockedDomains = expandWithCompanionDomains(DEFAULT_BLOCKED_DOMAINS);
 let activeAllowedDomains = new Set(SAFETY_ALLOWED_SET);
 let cachedNextDnsDenylist = [];
 let cachedNextDnsAllowlist = [];
 let lastNextDnsFetchAt = 0;
+let lastPolicyRulesSig = "";
 let hasLiveNextDns = false;
 let liveApprovedIps = new Set();
 let lastHotspotDiagKey = "";
+const resolvedDomainIps = new Map();
+let previousBlockedDomainIps = new Set();
+let isSyncing = false;
+let lastStatusDumpAt = 0;
+let lastConsoleSummary = "";
+let lastConsoleLogAt = 0;
 
 const counters = {
   dnsQueriesTotal: 0,
@@ -243,6 +251,19 @@ const dnsProxy = createDnsProxyController({
     if (!walledGarden.cached.has(ip)) {
       walledGarden.cached.add(ip);
       addWalledGardenIpToPf(ip);
+    }
+  },
+  onResolvedDomainIps: (qname, ips) => {
+    const host = cleanHost(qname);
+    if (!host || !ips || !ips.length) return;
+    if (resolvedDomainIps.size > 2048) resolvedDomainIps.clear();
+    let bucket = resolvedDomainIps.get(host);
+    if (!bucket) {
+      bucket = new Set();
+      resolvedDomainIps.set(host, bucket);
+    }
+    for (const ip of ips) {
+      if (ip && ip !== gatewayIp) bucket.add(ip);
     }
   },
   counters,
@@ -322,62 +343,57 @@ export function computePolicySets({
   ndAllowlist,
   now = Date.now()
 }) {
-  const blocked = new Set();
+  const ruleBlockedRaw = new Set();
+  const rawBlocked = new Set();
   for (const d of ndDenylist) {
     const cleaned = cleanHost(d);
-    if (cleaned) blocked.add(cleaned);
+    if (cleaned) rawBlocked.add(cleaned);
   }
   for (const rule of policyRules) {
-    if (liveNextDns && rule.rule_key === "custom_nextdns") continue;
     if (rule.is_blocked && Array.isArray(rule.domains)) {
       for (const d of rule.domains) {
         const cleaned = cleanHost(d);
-        if (cleaned) blocked.add(cleaned);
+        if (!cleaned) continue;
+        ruleBlockedRaw.add(cleaned);
+        if (!(liveNextDns && rule.rule_key === "custom_nextdns")) {
+          rawBlocked.add(cleaned);
+        }
       }
     }
   }
-  if (!liveNextDns && !hasLivePolicyRules && blocked.size === 0) {
-    for (const d of DEFAULT_BLOCKED_DOMAINS) blocked.add(cleanHost(d));
+  if (!liveNextDns && !hasLivePolicyRules && rawBlocked.size === 0) {
+    for (const d of DEFAULT_BLOCKED_DOMAINS) rawBlocked.add(cleanHost(d));
   }
 
-  const allowed = new Set(SAFETY_ALLOWED_SET);
-  for (const d of ndAllowlist) {
-    const cleaned = cleanHost(d);
-    if (cleaned) allowed.add(cleaned);
-  }
+  const ruleBlockedExpanded = expandWithCompanionDomains(ruleBlockedRaw);
+  const blocked = expandWithCompanionDomains(rawBlocked);
+
+  const liveUnblockRaw = new Set();
   for (const row of approvedUnblockRows) {
     if (!row.expires_at || new Date(row.expires_at).getTime() > now) {
       const cleaned = cleanHost(row.domain);
-      if (cleaned) allowed.add(cleaned);
+      if (cleaned) liveUnblockRaw.add(cleaned);
     }
+  }
+  const liveUnblockExpanded = expandWithCompanionDomains(liveUnblockRaw);
+
+  const allowed = new Set(SAFETY_ALLOWED_SET);
+  for (const d of liveUnblockExpanded) allowed.add(d);
+  // Never let a stale 60s NextDNS allowlist cache override an enforced Supabase policy_rules block
+  // after a ticket has been revoked or expired!
+  for (const d of ndAllowlist) {
+    const cleaned = cleanHost(d);
+    if (!cleaned) continue;
+    if (matchesDomainSet(cleaned, ruleBlockedExpanded) && !matchesDomainSet(cleaned, liveUnblockExpanded)) {
+      continue;
+    }
+    allowed.add(cleaned);
   }
   return { blocked, allowed };
 }
 
 async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
   const now = Date.now();
-  if (now - lastNextDnsFetchAt >= 60000) {
-    try {
-      let ndJson = null;
-      if (process.env.NEXTDNS_API_KEY) {
-        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
-        const res = await policyHandler({ httpMethod: "GET", headers: {} });
-        ndJson = JSON.parse(res.body || "{}");
-      } else {
-        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, {
-          signal: AbortSignal.timeout(4000)
-        });
-        if (res.ok) ndJson = await res.json();
-      }
-      if (ndJson && ndJson.ok) {
-        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
-        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
-        lastNextDnsFetchAt = now;
-        hasLiveNextDns = true;
-      }
-    } catch {}
-  }
-
   let policyRules = [];
   let hasLivePolicyRules = false;
   try {
@@ -390,6 +406,40 @@ async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
       }
     }
   } catch {}
+
+  const rulesSig = JSON.stringify({
+    r: policyRules.map((r) => [r.rule_key, Boolean(r.is_blocked), r.domains]),
+    u: approvedUnblockRows
+      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
+      .map((r) => cleanHost(r.domain))
+      .sort()
+  });
+  if (lastPolicyRulesSig && rulesSig !== lastPolicyRulesSig) {
+    lastNextDnsFetchAt = 0;
+  }
+  lastPolicyRulesSig = rulesSig;
+
+  if (now - lastNextDnsFetchAt >= 15000) {
+    try {
+      let ndJson = null;
+      if (process.env.NEXTDNS_API_KEY) {
+        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
+        const res = await policyHandler({ httpMethod: "GET", headers: {} });
+        ndJson = JSON.parse(res.body || "{}");
+      } else {
+        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, {
+          signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) ndJson = await res.json();
+      }
+      if (ndJson && ndJson.ok) {
+        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
+        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
+        lastNextDnsFetchAt = now;
+        hasLiveNextDns = true;
+      }
+    } catch {}
+  }
 
   const { blocked, allowed } = computePolicySets({
     approvedUnblockRows,
@@ -431,6 +481,9 @@ async function syncUnblockFeed(unblocksPromise) {
 }
 
 async function syncGateway() {
+  if (isSyncing) return;
+  isSyncing = true;
+  try {
   const selfInfo = detectSelfInterface();
   const hotspotActive = isInterfaceActive(HOTSPOT_IFACE);
   let hotspotMembers = [];
@@ -503,8 +556,13 @@ async function syncGateway() {
       patch.last_seen = new Date().toISOString();
       needsPatch = true;
     } else if (!liveIp && dev.last_ip !== null) {
-      patch.last_ip = null;
-      needsPatch = true;
+      const gwPrefix = gatewayIp.split(".").slice(0, 3).join(".") + ".";
+      const ownedByThisMac = dev.last_ip.startsWith(gwPrefix) || (selfInfo.ip && dev.last_ip === selfInfo.ip);
+      const staleAcrossAllGateways = !dev.last_seen || Date.now() - new Date(dev.last_seen).getTime() > 30000;
+      if (ownedByThisMac || staleAcrossAllGateways) {
+        patch.last_ip = null;
+        needsPatch = true;
+      }
     }
 
     if (liveIp && tetherSuspectedIps.has(liveIp) && !dev.tether_suspected) {
@@ -596,6 +654,20 @@ async function syncGateway() {
   liveApprovedIps = currentApprovedIps;
 
   const walledGardenEntries = await walledGarden.resolveIps(selfInfo.gateway);
+  const wgExactSet = new Set(walledGardenEntries);
+  const currentBlockedDomainIps = new Set();
+  for (const [dom, ipSet] of resolvedDomainIps.entries()) {
+    if (isDomainBlocked(dom)) {
+      for (const ip of ipSet) {
+        if (!wgExactSet.has(ip) && ip !== gatewayIp) currentBlockedDomainIps.add(ip);
+      }
+    }
+  }
+  const newlyBlockedDomainIps = [];
+  for (const ip of currentBlockedDomainIps) {
+    if (!previousBlockedDomainIps.has(ip)) newlyBlockedDomainIps.push(ip);
+  }
+  previousBlockedDomainIps = currentBlockedDomainIps;
 
   if (selfPolicy) {
     const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
@@ -634,6 +706,7 @@ async function syncGateway() {
     selfPolicy,
     approvedClients,
     walledGardenEntries,
+    blockedDomainIps: [...currentBlockedDomainIps],
     hotspotIface: HOTSPOT_IFACE,
     currentGatewayIp: gatewayIp,
     upstreamIface: selfInfo.iface,
@@ -646,6 +719,9 @@ async function syncGateway() {
     for (const newIp of newlyApprovedIps) {
       killPfStates(newIp);
     }
+    for (const blkIp of newlyBlockedDomainIps) {
+      killPfStates(blkIp);
+    }
     lastSeenKernelBytes.clear();
     lastAnchorConf = anchorConf;
     console.log(
@@ -653,28 +729,32 @@ async function syncGateway() {
     );
   }
 
-  try {
-    const { pfNatVerbose, pfRulesVerbose, activeClientStates } = readPfDiagnostics(gatewayIp);
-    const statusSnapshot = {
-      updatedAt: new Date().toISOString(),
-      pid: process.pid,
-      mode: isDnsOnlyMode ? "dns-only" : "full-nac",
-      hotspotActive,
-      hotspotIface: HOTSPOT_IFACE,
-      gatewayIp,
-      upstreamIface: selfInfo.iface || null,
-      bridgeMembers: hotspotMembers,
-      arpClients: [...macToIp.entries()].map(([mac, ip]) => ({ mac, ip })),
-      approvedClients: approvedClients.map((c) => ({ mac: c.mac, ip: c.ip, speedMbps: c.speedMbps, usedMb: c.usedMb, quotaMb: c.quotaMb })),
-      activeBlockedDomains: [...activeBlockedDomains].sort(),
-      counters,
-      recentEvents,
-      activeClientStates,
-      pfNatVerbose,
-      pfRulesVerbose
-    };
-    fs.writeFileSync(STATUS_JSON_PATH, JSON.stringify(statusSnapshot, null, 2), { encoding: "utf8", mode: 0o644 });
-  } catch {}
+  const nowMs = Date.now();
+  if (nowMs - lastStatusDumpAt >= 3000) {
+    lastStatusDumpAt = nowMs;
+    try {
+      const { pfNatVerbose, pfRulesVerbose, activeClientStates } = readPfDiagnostics(gatewayIp);
+      const statusSnapshot = {
+        updatedAt: new Date().toISOString(),
+        pid: process.pid,
+        mode: isDnsOnlyMode ? "dns-only" : "full-nac",
+        hotspotActive,
+        hotspotIface: HOTSPOT_IFACE,
+        gatewayIp,
+        upstreamIface: selfInfo.iface || null,
+        bridgeMembers: hotspotMembers,
+        arpClients: [...macToIp.entries()].map(([mac, ip]) => ({ mac, ip })),
+        approvedClients: approvedClients.map((c) => ({ mac: c.mac, ip: c.ip, speedMbps: c.speedMbps, usedMb: c.usedMb, quotaMb: c.quotaMb })),
+        activeBlockedDomains: [...activeBlockedDomains].sort(),
+        counters,
+        recentEvents,
+        activeClientStates,
+        pfNatVerbose,
+        pfRulesVerbose
+      };
+      fs.writeFileSync(STATUS_JSON_PATH, JSON.stringify(statusSnapshot, null, 2), { encoding: "utf8", mode: 0o644 });
+    } catch {}
+  }
 
   const parts = [];
   if (selfPolicy) {
@@ -691,7 +771,15 @@ async function syncGateway() {
     parts.push(`[${HOTSPOT_IFACE}] ARP:${macToIp.size}`);
   }
   if (tetherBlockedDevices.length) parts.push(`TETHER BLOCKED: ${tetherBlockedDevices.join(", ")}`);
-  console.log(`[${new Date().toLocaleTimeString()}] ${parts.join(" | ")}`);
+  const summaryLine = parts.join(" | ");
+  if (summaryLine !== lastConsoleSummary || nowMs - lastConsoleLogAt >= 3000) {
+    lastConsoleSummary = summaryLine;
+    lastConsoleLogAt = nowMs;
+    console.log(`[${new Date().toLocaleTimeString()}] ${summaryLine}`);
+  }
+  } finally {
+    isSyncing = false;
+  }
 }
 
 function buildSelfHostsBlock(blockedDomains, allowedDomains) {

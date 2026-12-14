@@ -12,6 +12,42 @@ export const DEFAULT_BLOCKED_DOMAINS = [
   "amtso.org"
 ];
 
+export const COMPANION_DOMAINS = {
+  "tiktok.com": [
+    "tiktokv.com",
+    "tiktokcdn.com",
+    "tiktokcdn-us.com",
+    "byteoversea.com",
+    "ibytedtos.com",
+    "ibyteimg.com",
+    "musical.ly"
+  ],
+  "netflix.com": ["nflxvideo.net", "nflxso.net", "nflxext.com", "nflximg.net"],
+  "youtube.com": ["youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com", "youtubei.googleapis.com"],
+  "instagram.com": ["cdninstagram.com"],
+  "facebook.com": ["fbcdn.net", "fbsbx.com", "m.me"],
+  "x.com": ["twitter.com", "twimg.com", "t.co"],
+  "twitter.com": ["x.com", "twimg.com", "t.co"],
+  "discord.com": ["discordapp.com", "discord.gg", "discordapp.net", "discord.media"],
+  "roblox.com": ["rbxcdn.com", "robloxlabs.com"],
+  "steampowered.com": ["steamcommunity.com", "steamstatic.com", "steamcontent.com"],
+  "spotify.com": ["scdn.co", "spotifycdn.com"]
+};
+
+export function expandWithCompanionDomains(domainsIter) {
+  const out = new Set();
+  for (const raw of domainsIter || []) {
+    const d = cleanHost(raw);
+    if (!d) continue;
+    out.add(d);
+    const extras = COMPANION_DOMAINS[d];
+    if (extras) {
+      for (const ex of extras) out.add(ex);
+    }
+  }
+  return out;
+}
+
 export const SAFETY_ALLOWED_DOMAINS = [
   "studyshield-id.netlify.app",
   "szcrgwpuxbbsaejtucvi.supabase.co",
@@ -211,6 +247,38 @@ export function hasZeroIpv4Answer(replyBuf, questionEnd) {
   return extractIpv4AnswersFromDns(replyBuf, questionEnd).includes("0.0.0.0");
 }
 
+export function clampDnsResponseTtls(replyBuf, questionEnd, maxTtl = 5) {
+  if (!Buffer.isBuffer(replyBuf) || replyBuf.length < Math.max(12, questionEnd)) return replyBuf;
+  const out = Buffer.from(replyBuf);
+  const totalRrs = out.readUInt16BE(6) + out.readUInt16BE(8) + out.readUInt16BE(10);
+  let off = questionEnd;
+  for (let i = 0; i < totalRrs && off < out.length; i++) {
+    let steps = 0;
+    while (off < out.length && steps++ < 128) {
+      const len = out[off];
+      if (len === 0) {
+        off += 1;
+        break;
+      }
+      if ((len & 0xc0) === 0xc0) {
+        off += 2;
+        break;
+      }
+      off += 1 + len;
+    }
+    if (off + 10 > out.length) break;
+    const rtype = out.readUInt16BE(off);
+    const ttl = out.readUInt32BE(off + 4);
+    const rdlen = out.readUInt16BE(off + 8);
+    // rtype 41 is EDNS0 OPT where bytes 4..7 hold extended RCODE/flags rather than a cache TTL
+    if (rtype !== 41 && ttl > maxTtl) {
+      out.writeUInt32BE(maxTtl, off + 4);
+    }
+    off += 10 + rdlen;
+  }
+  return out;
+}
+
 export async function forwardDnsToUpstream(queryBuf, qname = "") {
   const host = cleanHost(qname);
   const skipDoh = host === "dns.nextdns.io" || host === "api.nextdns.io" || host.endsWith(".nextdns.io");
@@ -258,6 +326,7 @@ export function createDnsProxyController({
   isDomainBlocked,
   shouldInterceptCaptiveProbe = null,
   onWalledGardenIp,
+  onResolvedDomainIps = null,
   counters,
   recordEvent
 }) {
@@ -284,7 +353,7 @@ export function createDnsProxyController({
         shouldInterceptCaptiveProbe(parsed.qname)
       ) {
         const sinkIp = getGatewayIp();
-        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 3);
+        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 1);
         sock.send(reply, rinfo.port, rinfo.address);
         if (parsed.qtype === 1) {
           console.log(`[Captive DNS] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
@@ -295,7 +364,7 @@ export function createDnsProxyController({
 
       if (isDomainBlocked(parsed.qname)) {
         const sinkIp = getGatewayIp();
-        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 5);
+        const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 2);
         sock.send(reply, rinfo.port, rinfo.address);
         if (counters) counters.dnsSinkholeHits += 1;
         if (parsed.qtype === 1) {
@@ -305,11 +374,18 @@ export function createDnsProxyController({
         return;
       }
 
+      // Suppress DNS SVCB/HTTPS (types 64 & 65) for non-walled-garden hosts so browsers do not cache QUIC h3 / ECH hints
+      if ((parsed.qtype === 64 || parsed.qtype === 65) && !matchesDomainSet(parsed.qname, WALLED_GARDEN_HOST_SET)) {
+        const emptyReply = buildDnsSinkholeResponse(msg, parsed, getGatewayIp(), 2);
+        sock.send(emptyReply, rinfo.port, rinfo.address);
+        return;
+      }
+
       const upstreamReply = await forwardDnsToUpstream(msg, parsed.qname);
       if (upstreamReply) {
         if (parsed.qtype === 1 && hasZeroIpv4Answer(upstreamReply, parsed.questionEnd)) {
           const sinkIp = getGatewayIp();
-          const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 5);
+          const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 2);
           sock.send(reply, rinfo.port, rinfo.address);
           if (counters) counters.dnsSinkholeHits += 1;
           console.log(`[DNS Sinkhole (Upstream 0.0.0.0)] ${rinfo.address} -> ${parsed.qname} (A) => ${sinkIp}`);
@@ -317,12 +393,18 @@ export function createDnsProxyController({
           return;
         }
         if (counters) counters.dnsUpstreamForwards += 1;
+        const resolvedIps = extractIpv4AnswersFromDns(upstreamReply, parsed.questionEnd);
         if (WALLED_GARDEN_HOST_SET.has(parsed.qname.toLowerCase()) && onWalledGardenIp) {
-          for (const ip of extractIpv4AnswersFromDns(upstreamReply, parsed.questionEnd)) {
+          for (const ip of resolvedIps) {
             onWalledGardenIp(ip);
           }
+        } else if (resolvedIps.length > 0 && onResolvedDomainIps) {
+          onResolvedDomainIps(parsed.qname, resolvedIps);
         }
-        sock.send(upstreamReply, rinfo.port, rinfo.address);
+        const clampedReply = WALLED_GARDEN_HOST_SET.has(parsed.qname.toLowerCase())
+          ? upstreamReply
+          : clampDnsResponseTtls(upstreamReply, parsed.questionEnd, 5);
+        sock.send(clampedReply, rinfo.port, rinfo.address);
       }
     } catch {}
   }

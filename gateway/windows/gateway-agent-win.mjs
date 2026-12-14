@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, execSync, spawn } from "node:child_process";
+import { execFile, execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import dgram from "node:dgram";
 import fs from "node:fs";
@@ -17,6 +17,7 @@ import {
   cleanHost,
   createDnsProxyController,
   encodeDnsQueryPacket,
+  expandWithCompanionDomains,
   extractIpv4AnswersFromDns,
   matchesDomainSet,
   parseDnsQuery
@@ -49,7 +50,7 @@ const DIVERT_SCRIPT_PATH = path.join(__dirname, "hotspot-divert.py");
 const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
-const POLL_INTERVAL_MS = 3000;
+const POLL_INTERVAL_MS = 1000;
 const HOTSPOT_GATEWAY_IP = "192.168.137.1";
 const HOTSPOT_PREFIX = "192.168.137.";
 const FW_RULE_PREFIX = "StudyShield_Block_Self_";
@@ -174,14 +175,23 @@ if (isRestoreDnsMode) {
 }
 
 const SAFETY_ALLOWED_SET = new Set(SAFETY_ALLOWED_DOMAINS.map(cleanHost));
-let activeBlockedDomains = new Set(DEFAULT_BLOCKED_DOMAINS.map(cleanHost));
+let activeBlockedDomains = expandWithCompanionDomains(DEFAULT_BLOCKED_DOMAINS);
 let activeAllowedDomains = new Set(SAFETY_ALLOWED_SET);
 let cachedNextDnsDenylist = [];
 let cachedNextDnsAllowlist = [];
 let lastNextDnsFetchAt = 0;
+let lastPolicyRulesSig = "";
 let hasLiveNextDns = false;
 let liveApprovedHotspotIps = new Set();
 let liveHotspotIpToMac = new Map();
+let liveHotspotMacToIp = new Map();
+const recentHotspotLeases = new Map();
+let cachedAdapterMeta = { name: null, ip: null, mac: null, gateway: null, dns: [] };
+let cachedAdapterBytes = null;
+let lastBgStatsRefreshAt = 0;
+let bgStatsInFlight = false;
+let lastConsoleSummary = "";
+let lastConsoleLogAt = 0;
 let hotspotActiveNow = false;
 let currentUpstreamIp = null;
 let configuredDnsAdapter = null;
@@ -262,11 +272,19 @@ function sendCaptiveSuccessResponse(res, rawHost, reqUrlPath) {
   res.end();
 }
 
+function readCachedHttpSnapshot() {
+  return {
+    adapter: cachedAdapterMeta,
+    ipToMac: liveHotspotIpToMac,
+    macToIp: liveHotspotMacToIp
+  };
+}
+
 function createStudyShieldHttpServer({
   port,
   bindHost = "0.0.0.0",
   isPort80 = false,
-  readSnapshot = readWindowsSnapshot,
+  readSnapshot = readCachedHttpSnapshot,
   getClientIpOverride = null
 }) {
   const server = http.createServer(async (req, res) => {
@@ -409,6 +427,9 @@ ${caBlock}
       }
 
       if (req.method === "GET" && pathname === "/api/whoami") {
+        if (isHotspotClientIp(rawIp) && !liveHotspotIpToMac.has(rawIp) && readSnapshot === readCachedHttpSnapshot) {
+          await refreshFastHotspotArp(true).catch(() => {});
+        }
         const snap = readSnapshot();
         const isLocal = rawIp === "127.0.0.1" || rawIp === "::1" || rawIp === snap.adapter.ip;
         const clientIp = isLocal ? snap.adapter.ip || rawIp : rawIp;
@@ -793,11 +814,124 @@ const walledGarden = createWalledGardenResolver({
   ]
 });
 
+function readOsInterfacesFast() {
+  const nets = os.networkInterfaces() || {};
+  let hotspotActive = false;
+  let matchedIp = cachedAdapterMeta.ip;
+  let matchedMac = cachedAdapterMeta.mac;
+
+  for (const [ifName, entries] of Object.entries(nets)) {
+    if (!Array.isArray(entries)) continue;
+    for (const e of entries) {
+      if (!e || e.family !== "IPv4" && e.family !== 4) continue;
+      if (e.address === HOTSPOT_GATEWAY_IP) {
+        hotspotActive = true;
+      } else if (cachedAdapterMeta.name && ifName === cachedAdapterMeta.name && !e.internal) {
+        matchedIp = e.address || matchedIp;
+        const norm = normalizeMac(e.mac);
+        if (norm && norm !== "00:00:00:00:00:00") matchedMac = norm;
+      }
+    }
+  }
+  cachedAdapterMeta = { ...cachedAdapterMeta, ip: matchedIp, mac: matchedMac };
+  return { hotspotActive, adapter: cachedAdapterMeta };
+}
+
+function refreshFastHotspotArp(hotspotActive) {
+  return new Promise((resolve) => {
+    if (!hotspotActive) {
+      recentHotspotLeases.clear();
+      liveHotspotIpToMac = new Map();
+      liveHotspotMacToIp = new Map();
+      resolve({ macToIp: liveHotspotMacToIp, ipToMac: liveHotspotIpToMac });
+      return;
+    }
+    execFile("arp", ["-a"], { encoding: "utf8", timeout: 1500, windowsHide: true }, (err, stdout) => {
+      const now = Date.now();
+      if (!err && stdout) {
+        for (const line of stdout.split(/\r?\n/)) {
+          const m = line.match(/^\s*(192\.168\.137\.\d{1,3})\s+([0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})\b/i);
+          if (!m) continue;
+          const ip = m[1];
+          if (ip === HOTSPOT_GATEWAY_IP || ip.endsWith(".255")) continue;
+          const mac = normalizeMac(m[2]);
+          if (!mac || mac === "FF:FF:FF:FF:FF:FF" || mac === "00:00:00:00:00:00") continue;
+          recentHotspotLeases.set(ip, { mac, seenAt: now });
+        }
+      }
+      const macToIp = new Map();
+      const ipToMac = new Map();
+      for (const [ip, entry] of recentHotspotLeases.entries()) {
+        if (now - entry.seenAt > 120000) {
+          recentHotspotLeases.delete(ip);
+          continue;
+        }
+        ipToMac.set(ip, entry.mac);
+        macToIp.set(entry.mac, ip);
+      }
+      liveHotspotIpToMac = ipToMac;
+      liveHotspotMacToIp = macToIp;
+      resolve({ macToIp, ipToMac });
+    });
+  });
+}
+
+function triggerBackgroundStatsRefresh() {
+  const now = Date.now();
+  if (bgStatsInFlight || now - lastBgStatsRefreshAt < 10000) return;
+  bgStatsInFlight = true;
+  lastBgStatsRefreshAt = now;
+  const psScript = [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$routes = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue",
+    "$best = $null; $bestScore = [int]::MaxValue",
+    "foreach ($r in $routes) {",
+    "  $a = Get-NetAdapter -InterfaceIndex $r.InterfaceIndex -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1",
+    "  if (-not $a) { continue }",
+    "  $score = [int]$r.RouteMetric + [int]$r.InterfaceMetric",
+    "  if ($score -lt $bestScore) { $bestScore = $score; $best = @{ r = $r; a = $a } }",
+    "}",
+    "if ($best) {",
+    "  $ip = Get-NetIPAddress -InterfaceIndex $best.a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1",
+    "  $stats = Get-NetAdapterStatistics -Name $best.a.Name -ErrorAction SilentlyContinue",
+    "  $bytes = if ($stats) { [double]$stats.ReceivedBytes + [double]$stats.SentBytes } else { $null }",
+    "  [PSCustomObject]@{ name = $best.a.Name; mac = $best.a.MacAddress; ip = $ip.IPAddress; gw = $best.r.NextHop; bytes = $bytes } | ConvertTo-Json -Compress",
+    "}"
+  ].join("; ");
+  execFile(
+    "powershell",
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psScript],
+    { encoding: "utf8", timeout: 8000, windowsHide: true },
+    (err, stdout) => {
+      bgStatsInFlight = false;
+      if (err || !stdout) return;
+      try {
+        const d = JSON.parse(stdout.trim());
+        if (d && d.name) {
+          cachedAdapterMeta = {
+            ...cachedAdapterMeta,
+            name: d.name,
+            ip: d.ip || cachedAdapterMeta.ip,
+            mac: d.mac ? normalizeMac(d.mac) : cachedAdapterMeta.mac,
+            gateway: d.gw || cachedAdapterMeta.gateway
+          };
+        }
+        if (typeof d.bytes === "number" && Number.isFinite(d.bytes)) {
+          cachedAdapterBytes = d.bytes;
+        }
+      } catch {}
+    }
+  );
+}
+
 function writeDivertState(wgList) {
   const payload = JSON.stringify({
     hotspotGatewayIp: HOTSPOT_GATEWAY_IP,
+    portalUrl: PORTAL_URL,
+    port80Listening,
     dnsOnly: isDnsOnlyMode,
     approvedIps: [...liveApprovedHotspotIps].sort(),
+    ipToMac: Object.fromEntries(liveHotspotIpToMac),
     blockedDomains: [...activeBlockedDomains].sort(),
     allowedDomains: [...activeAllowedDomains].sort(),
     walledGardenIps: [...new Set([HOTSPOT_GATEWAY_IP, ...(wgList || [])])].sort(),
@@ -874,26 +1008,6 @@ let lastApprovedDomainsKey = null;
 
 async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
   const now = Date.now();
-  if (now - lastNextDnsFetchAt >= 60000) {
-    try {
-      let ndJson = null;
-      if (process.env.NEXTDNS_API_KEY) {
-        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
-        const res = await policyHandler({ httpMethod: "GET", headers: {} });
-        ndJson = JSON.parse(res.body || "{}");
-      } else {
-        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, { signal: AbortSignal.timeout(4000) });
-        if (res.ok) ndJson = await res.json();
-      }
-      if (ndJson && ndJson.ok) {
-        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
-        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
-        lastNextDnsFetchAt = now;
-        hasLiveNextDns = true;
-      }
-    } catch {}
-  }
-
   let policyRules = [];
   let hasLivePolicyRules = false;
   try {
@@ -907,28 +1021,80 @@ async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
     }
   } catch {}
 
-  const blocked = new Set();
-  for (const d of cachedNextDnsDenylist) blocked.add(d);
+  const rulesSig = JSON.stringify({
+    r: policyRules.map((r) => [r.rule_key, Boolean(r.is_blocked), r.domains]),
+    u: approvedUnblockRows
+      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
+      .map((r) => cleanHost(r.domain))
+      .sort()
+  });
+  if (lastPolicyRulesSig && rulesSig !== lastPolicyRulesSig) {
+    lastNextDnsFetchAt = 0;
+  }
+  lastPolicyRulesSig = rulesSig;
+
+  if (now - lastNextDnsFetchAt >= 15000) {
+    try {
+      let ndJson = null;
+      if (process.env.NEXTDNS_API_KEY) {
+        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
+        const res = await policyHandler({ httpMethod: "GET", headers: {} });
+        ndJson = JSON.parse(res.body || "{}");
+      } else {
+        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, { signal: AbortSignal.timeout(3000) });
+        if (res.ok) ndJson = await res.json();
+      }
+      if (ndJson && ndJson.ok) {
+        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
+        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
+        lastNextDnsFetchAt = now;
+        hasLiveNextDns = true;
+      }
+    } catch {}
+  }
+
+  const ruleBlockedRaw = new Set();
+  const rawBlocked = new Set();
+  for (const d of cachedNextDnsDenylist) rawBlocked.add(d);
   for (const rule of policyRules) {
-    if (hasLiveNextDns && rule.rule_key === "custom_nextdns") continue;
     if (rule.is_blocked && Array.isArray(rule.domains)) {
       for (const d of rule.domains) {
         const cleaned = cleanHost(d);
-        if (cleaned) blocked.add(cleaned);
+        if (!cleaned) continue;
+        ruleBlockedRaw.add(cleaned);
+        if (!(hasLiveNextDns && rule.rule_key === "custom_nextdns")) {
+          rawBlocked.add(cleaned);
+        }
       }
     }
   }
-  if (!hasLiveNextDns && !hasLivePolicyRules && blocked.size === 0) {
-    for (const d of DEFAULT_BLOCKED_DOMAINS) blocked.add(cleanHost(d));
+  if (!hasLiveNextDns && !hasLivePolicyRules && rawBlocked.size === 0) {
+    for (const d of DEFAULT_BLOCKED_DOMAINS) rawBlocked.add(cleanHost(d));
   }
 
-  const allowed = new Set(SAFETY_ALLOWED_SET);
-  for (const d of cachedNextDnsAllowlist) allowed.add(d);
+  const ruleBlockedExpanded = expandWithCompanionDomains(ruleBlockedRaw);
+  const blocked = expandWithCompanionDomains(rawBlocked);
+
+  const liveUnblockRaw = new Set();
   for (const row of approvedUnblockRows) {
     if (!row.expires_at || new Date(row.expires_at).getTime() > now) {
       const cleaned = cleanHost(row.domain);
-      if (cleaned) allowed.add(cleaned);
+      if (cleaned) liveUnblockRaw.add(cleaned);
     }
+  }
+  const liveUnblockExpanded = expandWithCompanionDomains(liveUnblockRaw);
+
+  const allowed = new Set(SAFETY_ALLOWED_SET);
+  for (const d of liveUnblockExpanded) allowed.add(d);
+  // Never let a cached NextDNS allowlist override an enforced Supabase policy_rules block
+  // once an unblock ticket has been revoked or expired!
+  for (const d of cachedNextDnsAllowlist) {
+    const cleaned = cleanHost(d);
+    if (!cleaned) continue;
+    if (matchesDomainSet(cleaned, ruleBlockedExpanded) && !matchesDomainSet(cleaned, liveUnblockExpanded)) {
+      continue;
+    }
+    allowed.add(cleaned);
   }
 
   activeBlockedDomains = blocked;
@@ -965,12 +1131,12 @@ async function syncGateway() {
   if (isSyncing) return;
   isSyncing = true;
   try {
-    const snap = readWindowsSnapshot();
-    const selfInfo = snap.adapter;
-    const currentBytes = snap.bytes;
-    const macToIp = snap.macToIp;
-    hotspotActiveNow = snap.hotspotActive;
-    liveHotspotIpToMac = snap.ipToMac;
+    const fastIf = readOsInterfacesFast();
+    hotspotActiveNow = fastIf.hotspotActive;
+    const selfInfo = fastIf.adapter;
+    const { macToIp } = await refreshFastHotspotArp(hotspotActiveNow);
+    triggerBackgroundStatsRefresh();
+    const currentBytes = cachedAdapterBytes;
 
     if (!usingWinDivert) {
       if (selfInfo.ip && selfInfo.ip !== currentUpstreamIp) {
@@ -1027,8 +1193,12 @@ async function syncGateway() {
         patch.last_ip = liveIp;
         needsPatch = true;
       } else if (!liveIp && dev.last_ip !== null) {
-        patch.last_ip = null;
-        needsPatch = true;
+        const ownedByThisWin = isHotspotClientIp(dev.last_ip) || (selfInfo.ip && dev.last_ip === selfInfo.ip);
+        const staleAcrossAllGateways = !dev.last_seen || Date.now() - new Date(dev.last_seen).getTime() > 30000;
+        if (ownedByThisWin || staleAcrossAllGateways) {
+          patch.last_ip = null;
+          needsPatch = true;
+        }
       }
 
       if (isSelfDevice && currentBytes !== null) {
@@ -1126,17 +1296,20 @@ async function syncGateway() {
       ? `HOTSPOT(${modeTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${activeBlockedDomains.size} popups:${counters.captiveRedirects}`
       : `HOTSPOT: OFF (${modeTag}) | blocks:${activeBlockedDomains.size}`;
 
+    let summaryLine;
     if (selfPolicy) {
       const allowed = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
-      console.log(
-        `[${new Date().toLocaleTimeString()}] WIN(${selfPolicy.adapter}): ${selfPolicy.ip} -> ${
-          allowed ? `${selfPolicy.speedMbps} Mbps` : `BLOCKED (${selfPolicy.status})`
-        } [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB] | ${hsSummary}`
-      );
+      summaryLine = `WIN(${selfPolicy.adapter}): ${selfPolicy.ip} -> ${
+        allowed ? `${selfPolicy.speedMbps} Mbps` : `BLOCKED (${selfPolicy.status})`
+      } [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB] | ${hsSummary}`;
     } else {
-      console.log(
-        `[${new Date().toLocaleTimeString()}] WIN(${selfInfo.name || "?"}): ${selfInfo.ip || "?"} (${selfInfo.mac || "no MAC"}) | ${hsSummary}`
-      );
+      summaryLine = `WIN(${selfInfo.name || "?"}): ${selfInfo.ip || "?"} (${selfInfo.mac || "no MAC"}) | ${hsSummary}`;
+    }
+    const nowLogMs = Date.now();
+    if (summaryLine !== lastConsoleSummary || nowLogMs - lastConsoleLogAt >= 3000) {
+      lastConsoleSummary = summaryLine;
+      lastConsoleLogAt = nowLogMs;
+      console.log(`[${new Date().toLocaleTimeString()}] ${summaryLine}`);
     }
   } finally {
     isSyncing = false;
@@ -1181,6 +1354,13 @@ applyInboundHotspotRules();
 
 hotspotActiveNow = initSnap.hotspotActive;
 currentUpstreamIp = initSnap.adapter.ip;
+cachedAdapterMeta = { ...initSnap.adapter };
+cachedAdapterBytes = initSnap.bytes;
+liveHotspotIpToMac = initSnap.ipToMac;
+liveHotspotMacToIp = initSnap.macToIp;
+for (const [ip, mac] of initSnap.ipToMac.entries()) {
+  recentHotspotLeases.set(ip, { mac, seenAt: Date.now() });
+}
 console.log(`Detected Adapter : ${initSnap.adapter.name || "unknown"} | IP: ${initSnap.adapter.ip || "none"} | MAC: ${initSnap.adapter.mac || "unknown"}`);
 
 const pyInfo = findPythonWithPydivert();

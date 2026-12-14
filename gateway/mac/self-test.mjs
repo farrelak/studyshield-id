@@ -8,9 +8,11 @@ import assert from "node:assert/strict";
 import {
   buildDnsNxdomainResponse,
   buildDnsSinkholeResponse,
+  clampDnsResponseTtls,
   encodeDnsQueryPacket,
   extractIpv4AnswersFromDns,
   hasZeroIpv4Answer,
+  matchesDomainSet,
   parseDnsQuery
 } from "./dns-proxy.mjs";
 import { CA_CERT_PATH, startHttpsRedirectServer } from "./https-redirector.mjs";
@@ -90,6 +92,24 @@ export async function runTestDns({
     ndAllowlist: []
   });
   assert.ok(offlineSets.blocked.has("tiktok.com"), "Offline mode must fall back to DEFAULT_BLOCKED_DOMAINS");
+  assert.ok(offlineSets.blocked.has("tiktokv.com"), "Companion app CDNs must expand automatically");
+
+  // Stale NextDNS allowlist must NEVER override an enforced rule after a ticket is revoked/expired
+  const revokedSets = computePolicySets({
+    approvedUnblockRows: [],
+    policyRules: [{ rule_key: "streaming", domains: ["tiktok.com", "netflix.com"], is_blocked: true }],
+    hasLiveNextDns: true,
+    hasLivePolicyRules: true,
+    ndDenylist: ["netflix.com"],
+    ndAllowlist: ["tiktok.com", "github.com"]
+  });
+  assert.equal(matchesDomainSet("www.tiktok.com", revokedSets.allowed), false, "Revoked ticket must not stay allowed via stale NextDNS allowlist");
+  assert.equal(matchesDomainSet("api16.tiktokv.com", revokedSets.blocked), true, "Companion CDN must be blocked immediately on revoke");
+  assert.equal(matchesDomainSet("github.com", revokedSets.allowed), true);
+
+  const ttl300 = buildDnsSinkholeResponse(aQuery, parsedA, "23.51.224.85", 300);
+  const clamped5 = clampDnsResponseTtls(ttl300, parsedA.questionEnd, 5);
+  assert.equal(clamped5.readUInt32BE(parsedA.questionEnd + 6), 5, "DNS TTL must clamp to 5s");
 
   // 3. Validate PF main and anchor syntax across all 4 modes
   const mainPfText = buildMainPfConf('anchor "com.apple/*" all fragment reassemble', 'nat-anchor "com.apple.internet-sharing/*" all');
@@ -100,8 +120,8 @@ export async function runTestDns({
 
   const baseWg = ["45.90.28.0/24", "192.168.2.1"];
   const pfConfigs = [
-    buildPfAnchorConf({ selfPolicy: null, approvedClients: [], walledGardenEntries: baseWg, hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: false, httpsRedirect: true }),
-    buildPfAnchorConf({ selfPolicy: null, approvedClients: [{ ip: "192.168.2.5", mac: "AA:BB:CC:DD:EE:FF", speedMbps: 5 }], walledGardenEntries: baseWg, hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: false, httpsRedirect: true }),
+    buildPfAnchorConf({ selfPolicy: null, approvedClients: [], walledGardenEntries: baseWg, blockedDomainIps: ["23.51.224.85"], hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: false, httpsRedirect: true }),
+    buildPfAnchorConf({ selfPolicy: null, approvedClients: [{ ip: "192.168.2.5", mac: "AA:BB:CC:DD:EE:FF", speedMbps: 5 }], walledGardenEntries: baseWg, blockedDomainIps: ["23.51.224.85"], hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: false, httpsRedirect: true }),
     buildPfAnchorConf({ selfPolicy: null, approvedClients: [], walledGardenEntries: baseWg, hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: true, httpsRedirect: true }),
     buildPfAnchorConf({ selfPolicy: null, approvedClients: [], walledGardenEntries: baseWg, hotspotIface: "bridge100", currentGatewayIp: "192.168.2.1", upstreamIface: "en0", dnsOnly: true, httpsRedirect: false })
   ];

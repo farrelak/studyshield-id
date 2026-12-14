@@ -115,6 +115,7 @@ export function buildPfAnchorConf({
   selfPolicy,
   approvedClients,
   walledGardenEntries,
+  blockedDomainIps = [],
   hotspotIface,
   currentGatewayIp,
   upstreamIface = null,
@@ -124,10 +125,15 @@ export function buildPfAnchorConf({
   const gwParts = String(currentGatewayIp || "192.168.2.1").split(".");
   const hotspotSubnet = gwParts.length === 4 ? `${gwParts[0]}.${gwParts[1]}.${gwParts[2]}.0/24` : "192.168.2.0/24";
   const wgSet = [...new Set([...walledGardenEntries, currentGatewayIp].filter(Boolean))].sort();
+  const wgLookup = new Set(wgSet);
+  const blockedIpList = [...new Set((blockedDomainIps || []).filter((ip) => ip && !wgLookup.has(ip)))].sort();
   const tableLines = [
     `table <ss_wg> persist { ${wgSet.join(", ")} }`,
     `table <ss_doh_block> const { ${DOH_BLOCK_IPS.join(", ")} }`
   ];
+  if (blockedIpList.length > 0) {
+    tableLines.push(`table <ss_blocked_ips> persist { ${blockedIpList.join(", ")} }`);
+  }
   if (!dnsOnly && approvedClients.length > 0) {
     tableLines.push(`table <ss_approved> const { ${approvedClients.map((c) => c.ip).join(", ")} }`);
   }
@@ -203,7 +209,13 @@ export function buildPfAnchorConf({
     `block drop in quick on ${hotspotIface} proto { tcp udp } from any to any port 853`,
     `block drop in quick on ${hotspotIface} proto { tcp udp } from any to <ss_doh_block> port 443`,
     `pass quick on ${hotspotIface} from any to <ss_wg>`,
-    `pass quick on ${hotspotIface} from <ss_wg> to any`
+    `pass quick on ${hotspotIface} from <ss_wg> to any`,
+    ...(blockedIpList.length > 0
+      ? [
+          `block return-rst in quick on ${hotspotIface} proto tcp from any to <ss_blocked_ips>`,
+          `block drop in quick on ${hotspotIface} from any to <ss_blocked_ips>`
+        ]
+      : [])
   );
 
   if (dnsOnly) {
@@ -281,6 +293,7 @@ export function readPfDiagnostics(gatewayIp) {
 export function killPfStates(target) {
   try {
     execSync(`pfctl -k ${target} 2>/dev/null || true`, { stdio: "ignore" });
+    execSync(`pfctl -k 0.0.0.0/0 -k ${target} 2>/dev/null || true`, { stdio: "ignore" });
   } catch {}
 }
 
