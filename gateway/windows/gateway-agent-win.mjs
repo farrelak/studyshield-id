@@ -60,6 +60,9 @@ const FW_INBOUND_PREFIX = "StudyShield_Inbound_Hotspot_";
 const QOS_POLICY_NAME = "StudyShield_Self_QoS";
 const DNS_BACKUP_PATH = path.join(os.tmpdir(), "studyshield-win-dns-backup.json");
 const DIVERT_STATE_PATH = path.join(os.tmpdir(), "studyshield-win-divert-state.json");
+const WIN_HOSTS_PATH = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "drivers", "etc", "hosts");
+const HOSTS_BEGIN_MARKER = "# BEGIN STUDYSHIELD-SELF";
+const HOSTS_END_MARKER = "# END STUDYSHIELD-SELF";
 
 loadEnvLocalFile();
 
@@ -70,8 +73,10 @@ const isTestCidr = process.argv.includes("--test-cidr");
 const isTestHotspot = process.argv.includes("--test-hotspot");
 const isDnsOnlyMode = process.argv.includes("--dns-only");
 const isRestoreDnsMode = process.argv.includes("--restore-dns");
-// Default to ZERO-certificate mode on Windows so phones never see untrusted cert warnings;
-// opt in with --https-redirect if you install StudyShield Campus Root CA on client devices.
+const enableSelfHostBlock = !process.argv.includes("--no-self");
+// Default to ZERO-certificate mode for hotspot phones on Windows so phones never see untrusted cert warnings;
+// loopback 127.0.0.1:443 is still enabled automatically for the Windows laptop's own browser when OpenSSL is present.
+// Pass --https-redirect to opt into Campus CA HTTPS redirects for hotspot phones as well.
 const enableHttpsRedirect = process.argv.includes("--https-redirect");
 
 if (isTestCidr) {
@@ -160,12 +165,74 @@ function removeSelfQosPolicy() {
   } catch {}
 }
 
+function flushWinDnsAsync() {
+  if (process.platform !== "win32") return;
+  execFile("ipconfig", ["/flushdns"], { windowsHide: true }, () => {});
+}
+
+function buildWinHostsBlock(blockedDomains, allowedDomains) {
+  const lines = [];
+  for (const raw of [...blockedDomains].sort()) {
+    const d = cleanHost(raw);
+    if (!d) continue;
+    if (matchesDomainSet(d, SAFETY_ALLOWED_SET) || matchesDomainSet(d, allowedDomains)) continue;
+    const names = [d, `www.${d}`];
+    if (d === "steampowered.com") names.push("store.steampowered.com");
+    if (d === "tiktok.com") names.push("m.tiktok.com");
+    if (d === "youtube.com") names.push("m.youtube.com");
+    if (d === "facebook.com") names.push("m.facebook.com");
+    if (d === "instagram.com") names.push("m.instagram.com");
+    const uniqueNames = [...new Set(names)].join(" ");
+    lines.push(`127.0.0.1 ${uniqueNames}`);
+    lines.push(`::1 ${uniqueNames}`);
+  }
+  if (lines.length === 0) return "";
+  return `${HOSTS_BEGIN_MARKER}\r\n${lines.join("\r\n")}\r\n${HOSTS_END_MARKER}\r\n`;
+}
+
+function stripWinHostsSection(content) {
+  return String(content || "").replace(/# BEGIN STUDYSHIELD-SELF[\s\S]*?# END STUDYSHIELD-SELF\r?\n?/g, "");
+}
+
+function applyWinHostsBlock(hostsFilePath, blockText) {
+  try {
+    const current = fs.existsSync(hostsFilePath) ? fs.readFileSync(hostsFilePath, "utf8") : "";
+    const cleaned = stripWinHostsSection(current);
+    const sep = blockText && cleaned && !cleaned.endsWith("\n") ? "\r\n" : "";
+    const next = cleaned + sep + (blockText || "");
+    if (next === current) return false;
+    fs.writeFileSync(hostsFilePath, next, "utf8");
+    return true;
+  } catch (err) {
+    console.warn(`[Hosts Warning] Could not update ${hostsFilePath} (${err.message})`);
+    return false;
+  }
+}
+
+function removeWinHostsBlock(hostsFilePath) {
+  try {
+    if (!fs.existsSync(hostsFilePath)) return false;
+    const current = fs.readFileSync(hostsFilePath, "utf8");
+    const next = stripWinHostsSection(current);
+    if (next === current) return false;
+    fs.writeFileSync(hostsFilePath, next, "utf8");
+    return true;
+  } catch (err) {
+    console.warn(`[Hosts Warning] Could not restore ${hostsFilePath} (${err.message})`);
+    return false;
+  }
+}
+
 if (isRestoreDnsMode) {
   console.log("=== StudyShield Windows DNS & Firewall Recovery (--restore-dns) ===");
   const restored = restoreHostDnsFromBackup({ verbose: true });
   if (!restored) {
-    console.log("No saved DNS backup found; resetting firewall & QoS rules only.");
+    console.log("No saved DNS backup found; resetting hosts, firewall & QoS rules.");
   }
+  if (removeWinHostsBlock(WIN_HOSTS_PATH)) {
+    console.log("[Hosts Restore] Removed StudyShield block entries from Windows hosts file.");
+  }
+  try { execSync("ipconfig /flushdns", { stdio: "ignore", windowsHide: true }); } catch {}
   removeInboundHotspotRules();
   removeSelfBlockRule();
   removeSelfQosPolicy();
@@ -284,6 +351,7 @@ function createStudyShieldHttpServer({
   port,
   bindHost = "0.0.0.0",
   isPort80 = false,
+  quiet = false,
   readSnapshot = readCachedHttpSnapshot,
   getClientIpOverride = null
 }) {
@@ -472,7 +540,7 @@ ${caBlock}
   });
 
   server.listen(port, bindHost, () => {
-    if (port === 0) return;
+    if (port === 0 || quiet) return;
     if (isPort80) {
       port80Listening = true;
       console.log(`Captive :80: http://${HOTSPOT_GATEWAY_IP}/portal (Native iOS/Android popup + blocked-site 302)`);
@@ -630,6 +698,28 @@ async function runHotspotSelfTest() {
     }
   } finally {
     await new Promise((resolve) => httpSrv.close(resolve));
+  }
+
+  // 3. Test Windows hosts self-block apply & clean restore
+  const tmpHosts = path.join(os.tmpdir(), `studyshield-test-win-hosts-${process.pid}`);
+  const origHosts = "127.0.0.1 localhost\r\n::1 localhost\r\n";
+  fs.writeFileSync(tmpHosts, origHosts, "utf8");
+  try {
+    const testBlock = buildWinHostsBlock(
+      new Set(["netflix.com", "tiktok.com", "studyshield-id.netlify.app"]),
+      new Set(["tiktok.com"])
+    );
+    assert.equal(applyWinHostsBlock(tmpHosts, testBlock), true);
+    const updatedHosts = fs.readFileSync(tmpHosts, "utf8");
+    assert.ok(updatedHosts.startsWith(origHosts), "Original Windows hosts lines not preserved");
+    assert.ok(updatedHosts.includes("127.0.0.1 netflix.com www.netflix.com"), "Missing IPv4 netflix.com hosts line");
+    assert.ok(updatedHosts.includes("::1 netflix.com www.netflix.com"), "Missing IPv6 netflix.com hosts line");
+    assert.ok(!updatedHosts.includes("tiktok.com"), "Allowed exception leaked into Windows hosts block");
+    assert.ok(!updatedHosts.includes("studyshield-id.netlify.app"), "Portal domain leaked into Windows hosts block");
+    assert.equal(removeWinHostsBlock(tmpHosts), true);
+    assert.equal(fs.readFileSync(tmpHosts, "utf8"), origHosts, "removeWinHostsBlock did not restore original content");
+  } finally {
+    try { if (fs.existsSync(tmpHosts)) fs.unlinkSync(tmpHosts); } catch {}
   }
 
   console.log("WIN_HOTSPOT_CAPTIVE_AND_DNS_TESTS_OK");
@@ -1109,9 +1199,9 @@ async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
 async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
   try {
     const reqRes = await unblocksPromise;
-    if (!reqRes || !reqRes.ok) return [];
+    if (!reqRes || !reqRes.ok) return { rows: [], flushed: false };
     const rows = await reqRes.json();
-    if (!Array.isArray(rows)) return [];
+    if (!Array.isArray(rows)) return { rows: [], flushed: false };
     const now = Date.now();
     const activeDomains = rows
       .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
@@ -1119,16 +1209,16 @@ async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
       .filter(Boolean)
       .sort();
     const key = [...new Set(activeDomains)].join(",");
+    let flushed = false;
     if (lastApprovedDomainsKey !== null && key !== lastApprovedDomainsKey) {
-      try {
-        execSync("ipconfig /flushdns", { stdio: "ignore", windowsHide: true });
-        console.log(`[DNS Flush] Active unblocks changed -> flushed Windows DNS cache (${key || "none"})`);
-      } catch {}
+      flushWinDnsAsync();
+      flushed = true;
+      console.log(`[DNS Flush] Active unblocks changed -> flushed Windows DNS cache (${key || "none"})`);
     }
     lastApprovedDomainsKey = key;
-    return rows;
+    return { rows, flushed };
   } catch {
-    return [];
+    return { rows: [], flushed: false };
   }
 }
 
@@ -1174,8 +1264,13 @@ async function syncGateway() {
       return;
     }
     const devices = await res.json();
-    const approvedUnblockRows = await syncDnsCacheIfUnblocksChanged(unblocksPromise);
+    const { rows: approvedUnblockRows, flushed } = await syncDnsCacheIfUnblocksChanged(unblocksPromise);
     await syncPolicyDomains(approvedUnblockRows, rulesPromise);
+    if (enableSelfHostBlock) {
+      const hostsText = buildWinHostsBlock(activeBlockedDomains, activeAllowedDomains);
+      const hostsChanged = applyWinHostsBlock(WIN_HOSTS_PATH, hostsText);
+      if (hostsChanged && !flushed) flushWinDnsAsync();
+    }
     if (!Array.isArray(devices)) {
       console.error("[Supabase Error] Unexpected registered_devices response:", devices);
       return;
@@ -1297,9 +1392,10 @@ async function syncGateway() {
     }
 
     const modeTag = usingWinDivert ? "WinDivert" : "DNS-Fallback";
+    const selfTag = enableSelfHostBlock ? " + WIN-BROWSER" : "";
     const hsSummary = hotspotActiveNow
-      ? `HOTSPOT(${modeTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${activeBlockedDomains.size} popups:${counters.captiveRedirects}`
-      : `HOTSPOT: OFF (${modeTag}) | blocks:${activeBlockedDomains.size}`;
+      ? `HOTSPOT(${modeTag}${selfTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${activeBlockedDomains.size} popups:${counters.captiveRedirects}`
+      : `HOTSPOT: OFF (${modeTag}${selfTag}) | blocks:${activeBlockedDomains.size}`;
 
     let summaryLine;
     if (selfPolicy) {
@@ -1323,15 +1419,23 @@ async function syncGateway() {
 
 let portalServer = null;
 let httpRedirectServer = null;
+let httpRedirectV6Server = null;
 let httpsRedirectServer = null;
+let selfHttpsRedirectV6Server = null;
 
 function cleanup() {
-  console.log("\n[Shutdown] Stopping WinDivert and restoring Windows Firewall/DNS/QoS rules...");
+  console.log("\n[Shutdown] Stopping WinDivert and restoring Windows hosts/Firewall/DNS/QoS rules...");
   try { if (divertProc) divertProc.kill("SIGTERM"); } catch {}
   try { if (portalServer) portalServer.close(); } catch {}
   try { if (httpRedirectServer) httpRedirectServer.close(); } catch {}
+  try { if (httpRedirectV6Server) httpRedirectV6Server.close(); } catch {}
   try { if (httpsRedirectServer) httpsRedirectServer.close(); } catch {}
+  try { if (selfHttpsRedirectV6Server) selfHttpsRedirectV6Server.close(); } catch {}
   dnsProxy.closeAll();
+  if (removeWinHostsBlock(WIN_HOSTS_PATH)) {
+    try { execSync("ipconfig /flushdns", { stdio: "ignore", windowsHide: true }); } catch {}
+    console.log("[Shutdown] Restored Windows hosts file.");
+  }
   restoreHostDnsFromBackup({ verbose: true });
   removeInboundHotspotRules();
   removeSelfBlockRule();
@@ -1343,7 +1447,7 @@ function cleanup() {
 process.on("SIGINT", cleanup);
 process.on("SIGTERM", cleanup);
 
-console.log(`=== StudyShield Real-Time Windows Gateway Agent (${isDnsOnlyMode ? "DNS-ONLY" : "FULL HOTSPOT + NAC"}) ===`);
+console.log(`=== StudyShield Unified Windows Gateway (${isDnsOnlyMode ? "DNS-ONLY" : "FULL HOTSPOT + NAC"}${enableSelfHostBlock ? " + WINDOWS BROWSER" : ""}) ===`);
 restoreHostDnsFromBackup({ verbose: true });
 const initSnap = readWindowsSnapshot();
 if (!initSnap.isAdmin) {
@@ -1389,6 +1493,9 @@ if (pyInfo && startWinDivertHelper(pyInfo)) {
 }
 
 httpRedirectServer = createStudyShieldHttpServer({ port: 80, bindHost: "0.0.0.0", isPort80: true });
+if (enableSelfHostBlock) {
+  httpRedirectV6Server = createStudyShieldHttpServer({ port: 80, bindHost: "::1", isPort80: false, quiet: true });
+}
 portalServer = createStudyShieldHttpServer({ port: 8787, bindHost: "0.0.0.0", isPort80: false });
 
 if (enableHttpsRedirect && findOpenSslBinary()) {
@@ -1403,8 +1510,42 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
     isUnapprovedClient: isUnapprovedHotspotClient,
     counters
   });
+  if (enableSelfHostBlock) {
+    selfHttpsRedirectV6Server = startHttpsRedirectServer({
+      port: 443,
+      bindHost: "::1",
+      alwaysRedirectToPortal: true,
+      portalUrl: PORTAL_URL,
+      getGatewayIp: () => "127.0.0.1",
+      isDnsOnlyMode: true,
+      counters
+    });
+  }
+} else if (enableSelfHostBlock && findOpenSslBinary()) {
+  // Trust Campus CA locally for Windows laptop's own browser (127.0.0.1 & ::1 ONLY)
+  // while keeping hotspot phones on 192.168.137.1 in zero-certificate mode!
+  ensureWindowsSystemTrustCa();
+  httpsRedirectServer = startHttpsRedirectServer({
+    port: 443,
+    bindHost: "127.0.0.1",
+    alwaysRedirectToPortal: true,
+    portalUrl: PORTAL_URL,
+    getGatewayIp: () => "127.0.0.1",
+    isDnsOnlyMode: true,
+    counters
+  });
+  selfHttpsRedirectV6Server = startHttpsRedirectServer({
+    port: 443,
+    bindHost: "::1",
+    alwaysRedirectToPortal: true,
+    portalUrl: PORTAL_URL,
+    getGatewayIp: () => "127.0.0.1",
+    isDnsOnlyMode: true,
+    counters
+  });
+  console.log("HTTPS Mode : Windows browser auto-redirect (127.0.0.1:443) + Hotspot phones zero-cert mode");
 } else {
-  console.log("HTTPS Mode : Zero-certificate mode (clean block for blocked https:// sites; pass --https-redirect to opt into Campus CA)");
+  console.log("HTTPS Mode : Zero-certificate mode (clean block for blocked https:// sites; install Git for Windows for automatic Windows browser https:// redirects)");
 }
 
 setInterval(() => syncGateway().catch((err) => console.error("[Sync Error]", err.message)), POLL_INTERVAL_MS);
