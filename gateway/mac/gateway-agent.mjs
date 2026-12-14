@@ -55,6 +55,7 @@ const isCheckMode = process.argv.includes("--check");
 const isTestDnsMode = process.argv.includes("--test-dns");
 const isDnsOnlyMode = process.argv.includes("--dns-only");
 const isSelfMode = process.argv.includes("--self");
+const enableSelfHostBlock = !process.argv.includes("--no-self");
 const enableHttpsRedirect = !process.argv.includes("--no-https-redirect");
 
 if (!isTestDnsMode && isPlaceholderKey(supabaseKey)) {
@@ -221,7 +222,10 @@ const counters = {
 };
 let httpPortalServer = null;
 let selfHttpRedirectServer = null;
+let selfHttpV6RedirectServer = null;
 let httpsRedirectServer = null;
+let selfHttpsRedirectServer = null;
+let selfHttpsV6RedirectServer = null;
 const recentEvents = [];
 
 function recordEvent(kind, detail) {
@@ -530,8 +534,13 @@ async function syncGateway() {
     return;
   }
   const devices = await res.json();
-  const { rows: approvedUnblockRows } = await syncUnblockFeed(unblocksPromise);
+  const { rows: approvedUnblockRows, flushed } = await syncUnblockFeed(unblocksPromise);
   await syncPolicyDomains(approvedUnblockRows, rulesPromise);
+  if (enableSelfHostBlock) {
+    const blockText = buildSelfHostsBlock(activeBlockedDomains, activeAllowedDomains);
+    const hostsChanged = applyHostsBlock(HOSTS_FILE_PATH, blockText);
+    if (hostsChanged && !flushed) flushMacDnsCache();
+  }
   if (!Array.isArray(devices)) {
     console.error("[Supabase Error] Unexpected registered_devices response:", devices);
     return;
@@ -770,6 +779,9 @@ async function syncGateway() {
   } else {
     parts.push(`[${HOTSPOT_IFACE}] ARP:${macToIp.size}`);
   }
+  if (enableSelfHostBlock) {
+    parts.push(`MAC-BROWSER:${activeBlockedDomains.size} blocks`);
+  }
   if (tetherBlockedDevices.length) parts.push(`TETHER BLOCKED: ${tetherBlockedDevices.join(", ")}`);
   const summaryLine = parts.join(" | ");
   if (summaryLine !== lastConsoleSummary || nowMs - lastConsoleLogAt >= 3000) {
@@ -792,7 +804,11 @@ function buildSelfHostsBlock(blockedDomains, allowedDomains) {
     if (d === "steampowered.com") names.push("store.steampowered.com");
     if (d === "tiktok.com") names.push("m.tiktok.com");
     if (d === "youtube.com") names.push("m.youtube.com");
-    lines.push(`127.0.0.1 ${[...new Set(names)].join(" ")}`);
+    if (d === "facebook.com") names.push("m.facebook.com");
+    if (d === "instagram.com") names.push("m.instagram.com");
+    const uniqueNames = [...new Set(names)].join(" ");
+    lines.push(`127.0.0.1 ${uniqueNames}`);
+    lines.push(`::1 ${uniqueNames}`);
   }
   if (lines.length === 0) return "";
   return `${HOSTS_BEGIN_MARKER}\n${lines.join("\n")}\n${HOSTS_END_MARKER}\n`;
@@ -857,15 +873,21 @@ function cleanup() {
   try { if (tcpdumpProc) tcpdumpProc.kill("SIGTERM"); } catch {}
   try { if (httpPortalServer) httpPortalServer.close(); } catch {}
   try { if (selfHttpRedirectServer) selfHttpRedirectServer.close(); } catch {}
+  try { if (selfHttpV6RedirectServer) selfHttpV6RedirectServer.close(); } catch {}
   try { if (httpsRedirectServer) httpsRedirectServer.close(); } catch {}
+  try { if (selfHttpsRedirectServer) selfHttpsRedirectServer.close(); } catch {}
+  try { if (selfHttpsV6RedirectServer) selfHttpsV6RedirectServer.close(); } catch {}
+  if (removeHostsBlock(HOSTS_FILE_PATH)) {
+    flushMacDnsCache();
+  }
   if (isSelfMode) {
-    if (removeHostsBlock(HOSTS_FILE_PATH)) flushMacDnsCache();
     console.log("[Self Mode] Restored /etc/hosts and exited cleanly.");
     process.exit(0);
   }
   dnsProxy.closeAll();
   flushAllPf();
   try { if (fs.existsSync(STATUS_JSON_PATH)) fs.unlinkSync(STATUS_JSON_PATH); } catch {}
+  console.log("[Shutdown] Restored /etc/hosts, PF rules, and exited cleanly.");
   process.exit(0);
 }
 
@@ -916,16 +938,34 @@ if (isTestDnsMode) {
     alwaysRedirectToPortal: true
   };
   httpPortalServer = startLocalPortalServer({ ...selfOpts, port: 8787 });
-  selfHttpRedirectServer = startLocalPortalServer({ ...selfOpts, port: 80 });
-  httpsRedirectServer = startHttpsRedirectServer({ ...selfOpts, port: 443 });
+  selfHttpRedirectServer = startLocalPortalServer({ ...selfOpts, port: 80, quietStartup: true });
+  selfHttpV6RedirectServer = startLocalPortalServer({ ...selfOpts, bindHost: "::1", port: 80, quietStartup: true });
+  selfHttpsRedirectServer = startHttpsRedirectServer({ ...selfOpts, port: 443 });
+  selfHttpsV6RedirectServer = startHttpsRedirectServer({ ...selfOpts, bindHost: "::1", port: 443 });
   setInterval(() => syncSelfMode().catch((err) => console.error("[Self Sync Error]", err.message)), POLL_INTERVAL_MS);
   syncSelfMode().catch((err) => console.error("[Self Startup Error]", err.message));
 } else {
-  console.log(`=== StudyShield Real-Time Gateway Agent (${isDnsOnlyMode ? "DNS-ONLY" : "FULL NAC"}) ===`);
+  console.log(`=== StudyShield Unified Mac Gateway (${isDnsOnlyMode ? "DNS-ONLY" : "FULL NAC"} + ${enableSelfHostBlock ? "MACBOOK BROWSER + HOTSPOT" : "HOTSPOT ONLY"}) ===`);
   ensurePfAnchorInstalled();
   httpPortalServer = startLocalPortalServer(portalServerOpts);
   if (enableHttpsRedirect) {
+    if (enableSelfHostBlock) ensureMacSystemTrustCa();
     httpsRedirectServer = startHttpsRedirectServer(portalServerOpts);
+  }
+  if (enableSelfHostBlock) {
+    const selfLoopbackOpts = {
+      ...portalServerOpts,
+      getGatewayIp: () => "127.0.0.1",
+      bindHost: "127.0.0.1",
+      alwaysRedirectToPortal: true,
+      quietStartup: true
+    };
+    selfHttpRedirectServer = startLocalPortalServer({ ...selfLoopbackOpts, port: 80 });
+    selfHttpV6RedirectServer = startLocalPortalServer({ ...selfLoopbackOpts, bindHost: "::1", port: 80 });
+    if (enableHttpsRedirect) {
+      selfHttpsRedirectServer = startHttpsRedirectServer({ ...selfLoopbackOpts, port: 443 });
+      selfHttpsV6RedirectServer = startHttpsRedirectServer({ ...selfLoopbackOpts, bindHost: "::1", port: 443 });
+    }
   }
   dnsProxy.start();
   startTetherWatcher();

@@ -70,6 +70,7 @@ export function startLocalPortalServer({
   port = 8787,
   bindHost = "0.0.0.0",
   alwaysRedirectToPortal = false,
+  quietStartup = false,
   hotspotIface,
   portalUrl,
   getGatewayIp,
@@ -236,8 +237,17 @@ a.sec{background:#4b5563;}</style>
     }
   });
 
+  server.on("error", (err) => {
+    console.warn(`[HTTP :${port} Warning] Could not bind ${bindHost}:${port} (${err.message})`);
+  });
+
   server.listen(port, bindHost, () => {
     if (port === 0) return;
+    if (quietStartup) {
+      const displayHost = bindHost.includes(":") ? `[${bindHost}]` : bindHost;
+      console.log(`Self HTTP  : http://${displayHost}:${port}/ -> ${portalUrl}`);
+      return;
+    }
     const currentGatewayIp = bindHost === "0.0.0.0" ? getGatewayIp() : bindHost;
     console.log(`MAC Helper : http://${currentGatewayIp}:${port}/`);
     console.log(`Portal     : http://${currentGatewayIp}:${port}/portal`);

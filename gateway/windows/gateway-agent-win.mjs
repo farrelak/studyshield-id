@@ -940,7 +940,12 @@ function writeDivertState(wgList) {
   if (payload === lastDivertStateJson) return;
   const tmpPath = `${DIVERT_STATE_PATH}.tmp`;
   fs.writeFileSync(tmpPath, payload, "utf8");
-  fs.renameSync(tmpPath, DIVERT_STATE_PATH);
+  try {
+    fs.renameSync(tmpPath, DIVERT_STATE_PATH);
+  } catch {
+    fs.writeFileSync(DIVERT_STATE_PATH, payload, "utf8");
+    try { fs.unlinkSync(tmpPath); } catch {}
+  }
   lastDivertStateJson = payload;
 }
 
