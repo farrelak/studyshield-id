@@ -461,7 +461,10 @@
               <div class="r-val" id="macRecQuota">3,072 MB (3 GB)</div>
             </div>
           </div>
-          <button type="button" class="reset-link" onclick="resetMacForm()">Register Another Device</button>
+          <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+            <a id="finishCaptiveBtn" href="#" class="btn-launch hidden">Finish Wi-Fi Sign-In ✓</a>
+            <button type="button" class="reset-link" onclick="resetMacForm()">Register Another Device</button>
+          </div>
         </div>
       </section>
     </main>
@@ -948,9 +951,36 @@
 
     let macPollTimer = null;
 
+    function getOsCaptiveProbeUrl() {
+      const ua = navigator.userAgent || "";
+      if (/iPhone|iPad|iPod|Macintosh/i.test(ua)) return "http://captive.apple.com/hotspot-detect.html";
+      if (/Android/i.test(ua)) return "http://connectivitycheck.gstatic.com/generate_204";
+      return "http://www.msftconnecttest.com/connecttest.txt";
+    }
+
+    let captiveRedirectTimer = null;
+
+    function triggerCaptiveDismissal() {
+      const probeUrl = getOsCaptiveProbeUrl();
+      const finishBtn = document.getElementById("finishCaptiveBtn");
+      if (finishBtn) {
+        finishBtn.href = probeUrl;
+        finishBtn.classList.remove("hidden");
+      }
+      if (new URLSearchParams(window.location.search).get("captive") === "1") {
+        if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
+        // Wait 3.5s so the gateway's 3s poll updates PF/WinDivert before the OS re-probes
+        captiveRedirectTimer = setTimeout(() => {
+          window.location.href = probeUrl;
+        }, 3500);
+      }
+    }
+
     function stopMacPoll() {
       if (macPollTimer) clearInterval(macPollTimer);
       macPollTimer = null;
+      if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
+      captiveRedirectTimer = null;
     }
 
     async function submitMacRegistration(e) {
@@ -1020,6 +1050,8 @@
       const badge = document.getElementById("macReceiptBadge");
       badge.className = "receipt-badge";
       badge.textContent = "PENDING GATEWAY APPROVAL";
+      const finishBtn = document.getElementById("finishCaptiveBtn");
+      if (finishBtn) finishBtn.classList.add("hidden");
 
       stopMacPoll();
       macPollTimer = setInterval(async () => {
@@ -1032,8 +1064,9 @@
           document.getElementById("macRecQuota").textContent = `${data.quota_mb} MB`;
           if (data.status === "approved") {
             badge.className = "receipt-badge approved";
-            badge.textContent = "APPROVED — NETWORK ACTIVE";
+            badge.textContent = "APPROVED — FINISHING WI-FI SIGN-IN...";
             stopMacPoll();
+            triggerCaptiveDismissal();
           } else if (data.status === "blocked") {
             badge.className = "receipt-badge rejected";
             badge.textContent = "BLOCKED BY NETWORK OPS";
@@ -1045,6 +1078,8 @@
 
     function resetMacForm() {
       stopMacPoll();
+      const finishBtn = document.getElementById("finishCaptiveBtn");
+      if (finishBtn) finishBtn.classList.add("hidden");
       document.getElementById("deviceNameInput").value = "";
       document.getElementById("macAddressInput").value = "";
       document.getElementById("randomMacWarning").classList.add("hidden");
@@ -1175,6 +1210,25 @@
 
     if (params.get("captive") === "1") {
       document.getElementById("captiveNotice").classList.remove("hidden");
+      if (queryMac && supabaseClient) {
+        const cleanQueryMac = normalizeMac(queryMac);
+        supabaseClient.rpc("device_status", { p_mac: cleanQueryMac }).then(({ data: rows }) => {
+          const row = rows && rows[0];
+          if (row && row.status === "approved") {
+            document.getElementById("captiveNotice").innerHTML =
+              `<strong>Device Already Approved (${escapeHtml(cleanQueryMac)})</strong> — completing Wi-Fi sign-in automatically...`;
+            document.getElementById("macRecAddr").textContent = cleanQueryMac;
+            document.getElementById("macRecSpeed").textContent = `${row.speed_limit_mbps} Mbps`;
+            document.getElementById("macRecQuota").textContent = `${row.quota_mb} MB`;
+            const badge = document.getElementById("macReceiptBadge");
+            badge.className = "receipt-badge approved";
+            badge.textContent = "APPROVED — FINISHING WI-FI SIGN-IN...";
+            document.getElementById("macForm").classList.add("hidden");
+            document.getElementById("macReceiptCard").classList.remove("hidden");
+            triggerCaptiveDismissal();
+          }
+        }).catch(() => {});
+      }
     }
 
     const queryTab = (params.get("tab") || "").toLowerCase().trim();

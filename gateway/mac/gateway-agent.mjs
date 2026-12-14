@@ -585,8 +585,12 @@ async function syncGateway() {
   approvedClients.sort((a, b) => a.ip.localeCompare(b.ip));
 
   const currentApprovedIps = new Set(approvedClients.map((c) => c.ip));
+  const newlyApprovedIps = [];
   for (const oldIp of previousApprovedIps) {
     if (!currentApprovedIps.has(oldIp)) killPfStates(oldIp);
+  }
+  for (const newIp of currentApprovedIps) {
+    if (!previousApprovedIps.has(newIp)) newlyApprovedIps.push(newIp);
   }
   previousApprovedIps = currentApprovedIps;
   liveApprovedIps = currentApprovedIps;
@@ -639,6 +643,9 @@ async function syncGateway() {
   if (anchorConf !== lastAnchorConf) {
     const isFirstAnchorLoad = !lastAnchorConf;
     applyPfAnchor(anchorConf, { hotspotActive, gatewayIp, flushSubnetOnFirstLoad: isFirstAnchorLoad });
+    for (const newIp of newlyApprovedIps) {
+      killPfStates(newIp);
+    }
     lastSeenKernelBytes.clear();
     lastAnchorConf = anchorConf;
     console.log(

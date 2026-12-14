@@ -36,7 +36,10 @@ CAPTIVE_PROBE_HOSTS = {
     "captive.apple.com",
     "connectivitycheck.gstatic.com",
     "clients3.google.com",
+    "clients1.google.com",
     "connectivitycheck.android.com",
+    "connect.rom.miui.com",
+    "connectivitycheck.platform.hicloud.com",
     "www.msftconnecttest.com",
     "www.msftncsi.com",
     "detectportal.firefox.com",
@@ -435,7 +438,7 @@ def main():
     def reload_loop():
         while not stop_event.is_set():
             state.reload_if_changed()
-            time.sleep(0.5)
+            time.sleep(0.25)
 
     def dns_network_loop():
         dns_filter = (
