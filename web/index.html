@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StudyShield NAC - Dormitory Network Portal</title>
+  <title>StudyShield - Dorm Wi-Fi Portal</title>
   <script>
     (function () {
       try {
@@ -18,7 +18,7 @@
   <script src="./config.js"></script>
   <link rel="stylesheet" href="./styles.css" />
 </head>
-<body>
+<body data-page="student">
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <header class="site-header" id="siteHeader">
@@ -32,7 +32,7 @@
             </svg>
             <span class="brand-name">StudyShield</span>
           </a>
-          <span class="header-pill">Dormitory NAC Gateway</span>
+          <span class="header-pill">Dorm Wi-Fi</span>
         </div>
 
         <div class="header-controls">
@@ -58,10 +58,10 @@
   <main id="main-content" class="main-stage">
     <div class="hero-intro">
       <div>
-        <h1 id="pageHeading">Dormitory Network Access Pass</h1>
-        <p class="hero-subtitle" id="leadText">President University Dormitory NAC pass and live policy gateway for student exceptions, MAC admission, and QoS telemetry.</p>
+        <h1 id="pageHeading">Dorm Wi-Fi Portal</h1>
+        <p class="hero-subtitle" id="leadText">Request temporary site access, register your device, or check your daily speed and data.</p>
       </div>
-      <div id="studyWindowPill" class="study-hours-chip" data-window="open" aria-live="polite">Checking Study Hours...</div>
+      <div id="studyWindowPill" class="study-hours-chip" data-window="open" aria-live="polite">Checking study hours...</div>
     </div>
 
     <div class="student-stage">
@@ -69,8 +69,8 @@
       <aside class="wallet-dock" aria-label="Dorm Access Wallet Stack">
         <div class="wallet-slot">
           <div class="wallet-stack" id="wallet-stack">
-            <!-- CARD 2: DEVICE NAC PASS -->
-            <div class="wallet-card-slot wallet-pass wallet-pass--nac" id="stack-tab-mac" tabindex="0" data-pass-key="mac" data-slot="back" data-nac-state="pending" aria-pressed="false" aria-label="Device NAC Pass: Hardware MAC Admission">
+            <!-- CARD 2: DEVICE PASS -->
+            <div class="wallet-card-slot wallet-pass wallet-pass--nac" id="stack-tab-mac" role="button" tabindex="0" data-pass-key="mac" data-slot="back" data-nac-state="pending" aria-pressed="false" aria-label="Device Pass: Wi-Fi Device Registration">
               <div class="pass-face pass-face--front">
                 <div class="pass-grain" aria-hidden="true"></div>
                 <div class="pass-sheen" aria-hidden="true"></div>
@@ -80,23 +80,23 @@
                       <rect x="6" y="6" width="12" height="12" rx="2" stroke="currentColor" stroke-width="2"/>
                       <path d="M9 2.5V6M15 2.5V6M9 18V21.5M15 18V21.5M2.5 9H6M2.5 15H6M18 9H21.5M18 15H21.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                     </svg>
-                    <span>DEVICE NAC PASS</span>
+                    <span>DEVICE PASS</span>
                   </div>
-                  <span class="pass-peek-chip" id="stack-mac-meta">0/2 · Enter NIM</span>
+                  <span class="pass-peek-chip" id="stack-mac-meta" data-short="0/2">0/2 · Register device</span>
                   <div class="pass-top-actions pass-front-actions">
                     <span class="pass-state-pill" id="nac-pass-state-pill">
                       <span class="static-dot" aria-hidden="true"></span>
                       <span id="nac-pass-state-text">UNREGISTERED</span>
                     </span>
-                    <button type="button" class="pass-flip-btn" id="nac-copy-mac-btn" aria-label="Copy primary device MAC address">Copy MAC</button>
+                    <button type="button" class="pass-flip-btn hidden" id="nac-copy-mac-btn" aria-label="Copy device MAC address">Copy MAC</button>
                   </div>
                 </div>
 
                 <div class="pass-middle">
                   <div class="pass-identity">
-                    <p class="pass-domain-label" id="nac-pass-label">Registered Hardware MAC</p>
-                    <p class="pass-domain-value" id="nac-pass-mac" style="font-family: var(--font-mono); font-size: clamp(1.1rem, 1.9vw, 1.38rem);">Awaiting NIM</p>
-                    <p class="pass-rule-note" id="nac-pass-note">Enter your Student ID (NIM) to load registered devices</p>
+                    <p class="pass-domain-label" id="nac-pass-label">Registered Device</p>
+                    <p class="pass-domain-value" id="nac-pass-mac" style="font-family: var(--font-mono); font-size: clamp(1.1rem, 1.9vw, 1.38rem);">No device yet</p>
+                    <p class="pass-rule-note" id="nac-pass-note">Enter your Student ID to load your devices</p>
                   </div>
                   <div class="pass-ring-wrap" aria-label="Registered device slot count">
                     <svg class="pass-ring-svg" viewBox="0 0 92 92" aria-hidden="true">
@@ -106,34 +106,34 @@
                     </svg>
                     <div class="pass-ring-text">
                       <span id="nac-ring-main">0/2</span>
-                      <span class="pass-ring-sub" id="nac-ring-sub">SLOTS</span>
+                      <span class="pass-ring-sub" id="nac-ring-sub">DEVICES</span>
                     </div>
                   </div>
                 </div>
 
                 <div class="pass-bottom">
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Student ID (NIM)</span>
-                    <span class="pass-meta-v" id="nac-meta-nim">Not Set</span>
+                    <span class="pass-meta-k">Student ID</span>
+                    <span class="pass-meta-v" id="nac-meta-nim">Not entered</span>
                   </div>
                   <div class="pass-meta-item">
                     <span class="pass-meta-k">Primary Device</span>
-                    <span class="pass-meta-v" id="nac-meta-device">No Device</span>
+                    <span class="pass-meta-v" id="nac-meta-device">None</span>
                   </div>
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Gateway IP</span>
-                    <span class="pass-meta-v" id="nac-meta-ip">Awaiting Wi-Fi</span>
+                    <span class="pass-meta-k">Wi-Fi IP</span>
+                    <span class="pass-meta-v" id="nac-meta-ip">Not connected</span>
                   </div>
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">NAC Posture</span>
-                    <span class="pass-meta-v" id="nac-meta-posture">Awaiting Enrollment</span>
+                    <span class="pass-meta-k">Status</span>
+                    <span class="pass-meta-v" id="nac-meta-posture">Not registered</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- CARD 3: SPEED & QUOTA PASS -->
-            <div class="wallet-card-slot wallet-pass wallet-pass--quota" id="stack-tab-quota" tabindex="0" data-pass-key="quota" data-slot="mid" data-quota-state="normal" aria-pressed="false" aria-label="Speed and Quota Pass: Gateway QoS Telemetry">
+            <!-- CARD 3: SPEED & DATA PASS -->
+            <div class="wallet-card-slot wallet-pass wallet-pass--quota" id="stack-tab-quota" role="button" tabindex="0" data-pass-key="quota" data-slot="mid" data-quota-state="normal" aria-pressed="false" aria-label="Speed and Data Pass: Wi-Fi Speed and Daily Data">
               <div class="pass-face pass-face--front">
                 <div class="pass-grain" aria-hidden="true"></div>
                 <div class="pass-sheen" aria-hidden="true"></div>
@@ -142,22 +142,22 @@
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                       <path d="M12 13L16 9M4.9 18A9 9 0 1 1 19.1 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
-                    <span>SPEED &amp; QUOTA PASS</span>
+                    <span>SPEED &amp; DATA</span>
                   </div>
-                  <span class="pass-peek-chip" id="stack-quota-meta">5 Mbps Std · 3072 MB Cap</span>
+                  <span class="pass-peek-chip" id="stack-quota-meta" data-short="5 Mbps">5 Mbps · 3072 MB/day</span>
                   <div class="pass-top-actions pass-front-actions">
                     <span class="pass-state-pill" id="quota-pass-state-pill">
                       <span class="static-dot" aria-hidden="true"></span>
-                      <span id="quota-pass-state-text">STUDY TIER</span>
+                      <span id="quota-pass-state-text">STANDARD</span>
                     </span>
                   </div>
                 </div>
 
                 <div class="pass-middle">
                   <div class="pass-identity">
-                    <p class="pass-domain-label" id="quota-pass-label">Effective Gateway Speed</p>
-                    <p class="pass-domain-value" id="quota-pass-speed">5 Mbps Std</p>
-                    <p class="pass-rule-note" id="quota-pass-note">Enter NIM to query live MB usage &amp; shaping</p>
+                    <p class="pass-domain-label" id="quota-pass-label">Current Speed</p>
+                    <p class="pass-domain-value" id="quota-pass-speed">5 Mbps</p>
+                    <p class="pass-rule-note" id="quota-pass-note">Enter your Student ID to check today's usage</p>
                     <div class="pass-quota-meter" aria-hidden="true">
                       <div class="pass-quota-meter-fill" id="quota-pass-bar-fill" style="width: 0%;"></div>
                     </div>
@@ -170,34 +170,34 @@
                     </svg>
                     <div class="pass-ring-text">
                       <span id="quota-ring-main">0%</span>
-                      <span class="pass-ring-sub" id="quota-ring-sub">QUOTA</span>
+                      <span class="pass-ring-sub" id="quota-ring-sub">USED</span>
                     </div>
                   </div>
                 </div>
 
                 <div class="pass-bottom">
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Student ID (NIM)</span>
-                    <span class="pass-meta-v" id="quota-meta-nim">Not Set</span>
+                    <span class="pass-meta-k">Student ID</span>
+                    <span class="pass-meta-v" id="quota-meta-nim">Not entered</span>
                   </div>
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Active Device</span>
-                    <span class="pass-meta-v" id="quota-meta-device">No Device</span>
+                    <span class="pass-meta-k">Device</span>
+                    <span class="pass-meta-v" id="quota-meta-device">None</span>
                   </div>
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Daily Allowance</span>
-                    <span class="pass-meta-v" id="quota-meta-cap">3072 MB / Day</span>
+                    <span class="pass-meta-k">Daily Limit</span>
+                    <span class="pass-meta-v" id="quota-meta-cap">3072 MB / day</span>
                   </div>
                   <div class="pass-meta-item">
-                    <span class="pass-meta-k">Gateway Cap</span>
-                    <span class="pass-meta-v" id="quota-meta-tether">Standard Shaping</span>
+                    <span class="pass-meta-k">Speed Status</span>
+                    <span class="pass-meta-v" id="quota-meta-tether">Standard</span>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- CARD 1: DORM PASS (CONTENT UNBLOCK + FLIP DIAGNOSTICS) -->
-            <div class="wallet-card-slot wallet-pass" id="wallet-pass-card" tabindex="0" data-pass-key="unblock" data-slot="front" data-state="restricted" data-flipped="false" data-tab-active="true" aria-label="Dorm Pass: Content Unblock Policy">
+            <!-- CARD 1: DORM PASS (SITE ACCESS + FLIP DETAILS) -->
+            <div class="wallet-card-slot wallet-pass" id="wallet-pass-card" role="button" tabindex="-1" data-pass-key="unblock" data-slot="front" data-state="restricted" data-flipped="false" data-tab-active="true" aria-pressed="true" aria-label="Dorm Pass: Site Access Status">
               <div class="wallet-pass-flipper">
                 <!-- FRONT FACE -->
                 <div class="pass-face pass-face--front" id="pass-face-front">
@@ -213,21 +213,21 @@
                         <path d="M7 15C8.7 13.3 8.7 10.7 7 9M11 17.5C13.9 14.6 13.9 9.4 11 6.5M15 20C19.1 15.9 19.1 8.1 15 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                       </svg>
                     </div>
-                    <span class="pass-peek-chip" id="stack-unblock-meta">Ready · Select Domain</span>
+                    <span class="pass-peek-chip" id="stack-unblock-meta" data-short="READY">Ready · Enter a site</span>
                     <div class="pass-top-actions pass-front-actions">
                       <span class="pass-state-pill" id="pass-state-pill">
                         <span class="static-dot" aria-hidden="true"></span>
-                        <span id="statusTag">RESTRICTED</span>
+                        <span id="statusTag">POLICY</span>
                       </span>
-                      <button type="button" class="pass-flip-btn" id="flip-pass-btn" aria-label="Flip pass to view gateway diagnostics and Campus CA installer">Pass Info</button>
+                      <button type="button" class="pass-flip-btn" id="flip-pass-btn" aria-label="Flip pass to view connection details">Details</button>
                     </div>
                   </div>
 
                   <div class="pass-middle">
                     <div class="pass-identity">
-                      <p class="pass-domain-label" id="pass-domain-label">Target Domain</p>
-                      <p class="pass-domain-value" id="pass-domain-value">Awaiting host</p>
-                      <p class="pass-rule-note" id="pass-rule-note">Dormitory Content &amp; Threat Policy</p>
+                      <p class="pass-domain-label" id="pass-domain-label">Website</p>
+                      <p class="pass-domain-value" id="pass-domain-value">No site selected</p>
+                      <p class="pass-rule-note" id="pass-rule-note">Dorm Wi-Fi content filter</p>
                     </div>
                     <div class="pass-ring-wrap" aria-label="Pass timer ring">
                       <svg class="pass-ring-svg" viewBox="0 0 92 92" aria-hidden="true">
@@ -237,63 +237,58 @@
                       </svg>
                       <div class="pass-ring-text">
                         <span id="pass-ring-main">LOCK</span>
-                        <span class="pass-ring-sub" id="pass-ring-sub">NAC</span>
+                        <span class="pass-ring-sub" id="pass-ring-sub">FILTER</span>
                       </div>
                     </div>
                   </div>
 
                   <div class="pass-bottom">
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Student ID (NIM)</span>
-                      <span class="pass-meta-v" id="pass-nim-value">Not Set</span>
+                      <span class="pass-meta-k">Student ID</span>
+                      <span class="pass-meta-v" id="pass-nim-value">Not entered</span>
                     </div>
                     <div class="pass-meta-item">
                       <span class="pass-meta-k">Device MAC</span>
-                      <span class="pass-meta-v" id="pass-mac-value">Awaiting NIM</span>
+                      <span class="pass-meta-v" id="pass-mac-value">Not registered</span>
                     </div>
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">QoS Policy</span>
-                      <span class="pass-meta-v" id="pass-qos-value">5 Mbps Study Tier</span>
+                      <span class="pass-meta-k">Speed Tier</span>
+                      <span class="pass-meta-v" id="pass-qos-value">5 Mbps standard</span>
                     </div>
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Gateway Posture</span>
-                      <span class="pass-meta-v" id="pass-gateway-value">Study Window Enforced</span>
+                      <span class="pass-meta-k">Access</span>
+                      <span class="pass-meta-v" id="pass-gateway-value">Filter active</span>
                     </div>
                   </div>
                 </div>
 
-                <!-- BACK FACE: LIVE GATEWAY DIAGNOSTICS & CAMPUS CA -->
+                <!-- BACK FACE: CONNECTION DETAILS (SINGLE DIAGNOSTICS LOCATION) -->
                 <div class="pass-face pass-face--back" id="pass-face-back">
                   <div class="pass-grain" aria-hidden="true"></div>
                   <div class="pass-top">
                     <div class="pass-issuer">
-                      <span>GATEWAY DIAGNOSTICS &amp; CA</span>
+                      <span>CONNECTION DETAILS</span>
                     </div>
                     <button type="button" class="pass-flip-btn" id="flip-pass-front-btn" aria-label="Flip back to front of pass">Pass Front</button>
                   </div>
 
                   <div class="pass-back-grid">
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Client IP / Gateway</span>
-                      <span class="pass-meta-v" id="pass-back-client-ip">Detecting endpoint...</span>
+                      <span class="pass-meta-k">Your IP / Gateway</span>
+                      <span class="pass-meta-v" id="pass-back-client-ip">Checking...</span>
                     </div>
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Policy Category</span>
-                      <span class="pass-meta-v" id="pass-back-rule">Dormitory NAC Policy</span>
+                      <span class="pass-meta-k">Block Reason</span>
+                      <span class="pass-meta-v" id="pass-back-rule">Dorm Wi-Fi filter</span>
                     </div>
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Incident Reference</span>
-                      <span class="pass-meta-v" id="pass-back-ref">NAC-00000000-0000</span>
+                      <span class="pass-meta-k">Ticket ID</span>
+                      <span class="pass-meta-v" id="pass-back-ref">None yet</span>
                     </div>
                     <div class="pass-meta-item">
-                      <span class="pass-meta-k">Live Clock (WIB)</span>
+                      <span class="pass-meta-k">Local Time (WIB)</span>
                       <span class="pass-meta-v" id="pass-back-clock">Loading...</span>
                     </div>
-                  </div>
-
-                  <div class="pass-back-actions">
-                    <a href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="pass-flip-btn pass-flip-btn--accent" id="pass-install-ca-btn" style="flex: 1 1 auto;">Install Campus Root CA (/ca.crt)</a>
-                    <button type="button" class="pass-flip-btn" id="pass-copy-mac-btn">Copy MAC</button>
                   </div>
                 </div>
               </div>
@@ -302,7 +297,7 @@
 
           <div class="wallet-mobile-cta-wrap">
             <button type="button" id="walletMobileActionBtn" class="tactile-btn tactile-btn--primary wallet-mobile-cta" onclick="scrollToActivePortalAction()">
-              <span id="walletMobileActionLabel">Open Unblock Form</span>
+              <span id="walletMobileActionLabel">Request Site Access</span>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
@@ -313,30 +308,35 @@
 
       <!-- RIGHT COLUMN: ELEVATED 3-TAB STUDENT ACTION SHEET -->
       <section class="action-sheet" id="portalActionSheet" aria-label="Student Portal Actions">
-        <div class="portal-tabs" id="portal-tabs" role="tablist" aria-label="StudyShield Portal Sections" data-thumb-active="false">
-          <div class="portal-tab-thumb" id="portal-tab-thumb" aria-hidden="true"></div>
-          <button type="button" id="tabBtnContent" class="portal-tab" role="tab" aria-selected="true" aria-controls="panelContent" onclick="switchPortalTab('content')">1. Content Unblock</button>
-          <button type="button" id="tabBtnMac" class="portal-tab" role="tab" aria-selected="false" aria-controls="panelMac" onclick="switchPortalTab('mac')">2. Register Device (MAC)</button>
-          <button type="button" id="tabBtnQuota" class="portal-tab" role="tab" aria-selected="false" aria-controls="panelQuota" onclick="switchPortalTab('quota')">3. Speed &amp; Data Quota</button>
+        <div id="offlineBanner" class="alert-box alert-box--warning hidden" role="alert">
+          <span><strong>Offline:</strong> Can't reach StudyShield. Make sure you're connected to dorm Wi-Fi, then try again.</span>
+          <button type="button" class="tactile-btn tactile-btn--sm" onclick="retryActiveConnection()">Retry</button>
         </div>
 
-        <!-- TAB 1: CONTENT MODERATION -->
+        <div class="portal-tabs" id="portal-tabs" role="tablist" aria-label="StudyShield Portal Sections" data-thumb-active="false">
+          <div class="portal-tab-thumb" id="portal-tab-thumb" aria-hidden="true"></div>
+          <button type="button" id="tabBtnContent" class="portal-tab" role="tab" tabindex="0" aria-selected="true" aria-controls="panelContent" onclick="switchPortalTab('content')">Unblock a site</button>
+          <button type="button" id="tabBtnMac" class="portal-tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="panelMac" onclick="switchPortalTab('mac')">Register a device</button>
+          <button type="button" id="tabBtnQuota" class="portal-tab" role="tab" tabindex="-1" aria-selected="false" aria-controls="panelQuota" onclick="switchPortalTab('quota')">My speed &amp; data</button>
+        </div>
+
+        <!-- TAB 1: UNBLOCK A SITE -->
         <div id="panelContent" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnContent">
-          <h2 id="ticketBoxTitle">Submit Academic Exception Ticket</h2>
+          <h2 id="ticketBoxTitle">Request temporary access</h2>
           <p class="section-desc" id="ticketDesc">
-            If a restricted destination is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.
+            Need a blocked site for coursework or research? Send a quick request to Dorm IT.
           </p>
 
           <div id="unblockVerdictBanner" class="verdict-banner" data-tone="warning">
             <div>
-              <p class="verdict-title" id="unblockVerdictTitle">Dormitory Content &amp; Threat Policy Active</p>
-              <p class="verdict-copy" id="unblockVerdictCopy">Enter a blocked domain below or open via a redirected link to request temporary academic access.</p>
+              <p class="verdict-title" id="unblockVerdictTitle">Dorm Wi-Fi filter active</p>
+              <p class="verdict-copy" id="unblockVerdictCopy">Enter a blocked website below to request temporary access for class.</p>
             </div>
-            <span class="status-pill status-pill--pending" id="unblockVerdictBadge">POLICY</span>
+            <span class="status-pill status-pill--pending" id="unblockVerdictBadge">FILTER</span>
           </div>
 
           <div id="phishingLock" class="alert-box alert-box--error hidden" role="alert">
-            <span><strong>Appeal Unavailable (Rule #001):</strong> Domains flagged under Phishing &amp; Malware Intelligence are permanently restricted and cannot be whitelisted via student exception tickets.</span>
+            <span><strong>Cannot be unblocked (Rule #001):</strong> This site is flagged as phishing or malware and stays permanently blocked for dorm safety.</span>
           </div>
 
           <div id="ticketFormNotice" class="alert-box alert-box--info hidden" role="status" aria-live="polite">
@@ -346,22 +346,25 @@
 
           <div id="ticketFormError" class="alert-box alert-box--error hidden" role="alert">
             <span id="ticketFormErrorText"></span>
-            <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('ticketFormError')">&times;</button>
+            <div class="alert-actions">
+              <button type="button" id="ticketFormErrorRetry" class="tactile-btn tactile-btn--sm hidden">Retry</button>
+              <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('ticketFormError')">&times;</button>
+            </div>
           </div>
 
           <form id="ticketForm" onsubmit="submitExceptionTicket(event)" novalidate>
             <div class="form-grid">
               <div class="field-group">
                 <label class="field-label" for="nimInput">Student ID (NIM)</label>
-                <input type="text" id="nimInput" class="field-input field-input--mono" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'ticketFormError')" onblur="onStudentNimUpdate(this.value)" required />
+                <input type="text" id="nimInput" class="field-input" style="font-variant-numeric: tabular-nums;" inputmode="numeric" pattern="[0-9]*" autocomplete="username" maxlength="15" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'ticketFormError')" onblur="onStudentNimUpdate(this.value)" required />
               </div>
               <div class="field-group">
-                <label class="field-label" for="domainInput">Target Domain</label>
-                <input type="text" id="domainInput" class="field-input field-input--mono" placeholder="e.g. netflix.com or detik.com" oninput="handleDomainTyping(this.value)" required />
+                <label class="field-label" for="domainInput">Website to unblock</label>
+                <input type="text" id="domainInput" class="field-input field-input--mono" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. netflix.com" oninput="handleDomainTyping(this.value)" required />
               </div>
               <div class="field-group field-group--full">
-                <label class="field-label" for="reasonInput">Course / Academic Purpose</label>
-                <textarea id="reasonInput" class="field-textarea" rows="2" placeholder="e.g. Gathering reference data for ISN assignment" oninput="clearFieldError(this, 'ticketFormError')" required></textarea>
+                <label class="field-label" for="reasonInput">Why do you need it for class?</label>
+                <textarea id="reasonInput" class="field-textarea" rows="2" placeholder="e.g. Research reference for Software Engineering" oninput="clearFieldError(this, 'ticketFormError')" required></textarea>
                 <div class="chip-row" aria-label="Quick academic purpose presets">
                   <button type="button" class="chip-btn" onclick="applyQuickReason('Recorded lecture playback for evening coursework')">Recorded lecture</button>
                   <button type="button" class="chip-btn" onclick="applyQuickReason('Course research and primary reference verification')">Course research</button>
@@ -370,25 +373,25 @@
                 </div>
               </div>
             </div>
-            <button type="submit" id="submitBtn" class="tactile-btn tactile-btn--primary">Submit Exception Ticket</button>
+            <button type="submit" id="submitBtn" class="tactile-btn tactile-btn--primary">Send Request</button>
           </form>
 
-          <div id="receiptCard" class="receipt-surface hidden" aria-live="polite">
+          <div id="receiptCard" class="receipt-surface hidden" tabindex="-1" aria-live="polite">
             <div class="receipt-head">
               <span class="ticket-code" id="recTicketId">REQ-2026-000000</span>
-              <span id="receiptStatusBadge" class="status-pill status-pill--pending">QUEUED FOR TIMED APPROVAL</span>
+              <span id="receiptStatusBadge" class="status-pill status-pill--pending">WAITING FOR APPROVAL</span>
             </div>
             <dl class="kv-list" style="margin-top: 0; margin-bottom: 12px;">
               <div class="kv-item">
-                <dt>Submitted NIM</dt>
+                <dt>Student ID</dt>
                 <dd id="recNim">-</dd>
               </div>
               <div class="kv-item">
-                <dt>Target Destination</dt>
+                <dt>Website</dt>
                 <dd id="recDomain">-</dd>
               </div>
               <div class="kv-item" style="grid-column: 1 / -1;">
-                <dt>Course / Academic Purpose</dt>
+                <dt>Reason</dt>
                 <dd id="recReason" style="font-family: var(--font-sans);">-</dd>
               </div>
             </dl>
@@ -396,119 +399,105 @@
             <div class="action-row">
               <a id="launchUnlockedBtn" href="#" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--success hidden" onclick="return handleLaunchClick(this)">Open Site Now</a>
               <button type="button" id="copyTicketCodeBtn" class="tactile-btn tactile-btn--sm" onclick="copyTicketCode()">Copy Ticket ID</button>
-              <button type="button" class="tactile-btn tactile-btn--sm" onclick="resetTicketForm()">Submit Another Request</button>
+              <button type="button" class="tactile-btn tactile-btn--sm" onclick="resetTicketForm()">Request Another Site</button>
             </div>
           </div>
 
           <div id="studentPassesSection" class="passes-section hidden" aria-live="polite">
-            <h3 style="margin: 0 0 4px; font-size: 0.96rem;">Your Active &amp; Pending Passes</h3>
-            <p class="field-hint">Restored automatically for your Student ID across reloads.</p>
+            <h3 id="studentPassesTitle" style="margin: 0 0 4px; font-size: 0.96rem;">Your active &amp; pending passes</h3>
+            <p class="field-hint">Saved for your Student ID across reloads.</p>
             <div id="studentPassesList" class="passes-list"></div>
           </div>
-
-          <div id="diagSummaryStrip" class="diag-summary" style="margin-top: 16px;">Target: awaiting host | Gateway: detecting endpoint...</div>
-
-          <details id="diagDetails" class="diag-details">
-            <summary>Connection &amp; Policy Diagnostics</summary>
-            <dl class="kv-list">
-              <div class="kv-item">
-                <dt>Application / Service</dt>
-                <dd id="diagApp">Awaiting intercepted host...</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Requested URL</dt>
-                <dd id="diagUrl">-</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Policy Category &amp; Rule ID</dt>
-                <dd id="diagCategory">Dormitory Content &amp; Threat Policy</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Enforcement Window</dt>
-                <dd id="diagWindow">Evening Study Hours (19:00 to 23:00 WIB)</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Client IP / Gateway</dt>
-                <dd id="diagClientIp">Detecting live endpoint IP...</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Event Timestamp</dt>
-                <dd id="diagTimestamp">Loading live timestamp...</dd>
-              </div>
-              <div class="kv-item">
-                <dt>Incident Reference</dt>
-                <dd id="diagRef">NAC-00000000-0000</dd>
-              </div>
-            </dl>
-          </details>
         </div>
 
-        <!-- TAB 2: MAC ADDRESS REGISTRATION -->
+        <!-- TAB 2: REGISTER A DEVICE -->
         <div id="panelMac" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnMac" hidden>
-          <h2>Device MAC Address Registration</h2>
-          <p class="section-desc">
-            Unregistered devices on Dormitory Wi-Fi remain isolated to this portal until their hardware MAC address is verified and approved by Network Operations.
+          <h2 id="macBoxTitle">Register your device</h2>
+          <p class="section-desc" id="macBoxDesc">
+            New devices on dorm Wi-Fi need a one-time approval from Dorm IT before getting full internet access.
           </p>
 
           <div id="captiveNotice" class="alert-box alert-box--info hidden">
-            <span><strong>Connected to StudyShield Wi-Fi:</strong> your device is not registered yet. Submit your Student ID (NIM) and hardware MAC below to unlock full internet access.</span>
+            <span><strong>You're on StudyShield Wi-Fi.</strong> Register this device once below to unlock full internet access.</span>
           </div>
 
-          <details class="diag-details" style="margin-top: 0; border-top: 0; padding-top: 0; margin-bottom: 14px;">
-            <summary>How to find your Wi-Fi MAC address manually</summary>
-            <div class="kv-list" style="display: block; font-size: 0.84rem; line-height: 1.65; color: var(--ink-secondary);">
-              <div><strong>macOS:</strong> System Settings &gt; Wi-Fi &gt; Details &gt; Hardware MAC Address</div>
-              <div><strong>Windows:</strong> Settings &gt; Network &amp; Internet &gt; Wi-Fi &gt; Hardware properties (Physical address)</div>
-              <div><strong>iOS / Android:</strong> Wi-Fi Settings &gt; Tap connected network &gt; Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC</div>
-            </div>
-          </details>
+          <div id="macLimitNotice" class="alert-box alert-box--warning hidden" role="status" aria-live="polite">
+            <span id="macLimitNoticeText"></span>
+            <button type="button" class="tactile-btn tactile-btn--sm" onclick="switchPortalTab('quota')">View my devices</button>
+          </div>
 
           <div id="macFormError" class="alert-box alert-box--error hidden" role="alert">
             <span id="macFormErrorText"></span>
-            <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('macFormError')">&times;</button>
+            <div class="alert-actions">
+              <button type="button" id="macFormErrorRetry" class="tactile-btn tactile-btn--sm hidden">Retry</button>
+              <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('macFormError')">&times;</button>
+            </div>
           </div>
 
           <form id="macForm" onsubmit="submitMacRegistration(event)" novalidate>
             <div class="form-grid">
               <div class="field-group">
                 <label class="field-label" for="macNimInput">Student ID (NIM)</label>
-                <input type="text" id="macNimInput" class="field-input field-input--mono" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'macFormError')" onblur="onStudentNimUpdate(this.value)" required />
+                <input type="text" id="macNimInput" class="field-input" style="font-variant-numeric: tabular-nums;" inputmode="numeric" pattern="[0-9]*" autocomplete="username" maxlength="15" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'macFormError')" onblur="onStudentNimUpdate(this.value)" required />
               </div>
               <div class="field-group">
-                <label class="field-label" for="deviceNameInput">Device Label &amp; Type</label>
-                <input type="text" id="deviceNameInput" class="field-input" placeholder="e.g. Farrel MacBook Air / iPhone" oninput="clearFieldError(this, 'macFormError')" required />
+                <label class="field-label" for="deviceNameInput">Device name</label>
+                <input type="text" id="deviceNameInput" class="field-input" autocomplete="off" placeholder="e.g. Farrel's MacBook Air" oninput="clearFieldError(this, 'macFormError')" required />
               </div>
               <div class="field-group field-group--full">
-                <label class="field-label" for="macAddressInput">Wi-Fi MAC Address</label>
-                <input type="text" id="macAddressInput" class="field-input field-input--mono" placeholder="e.g. A4:83:E7:2B:91:04" maxlength="17" oninput="handleMacTyping(this)" required />
-                <p class="field-hint">Auto-formats hex pairs into colon notation. Maximum 2 registered devices per Student NIM.</p>
+                <label class="field-label" for="macAddressInput">Wi-Fi MAC address</label>
+                <div id="detectedMacBar" class="detected-mac-bar hidden">
+                  <div class="detected-mac-info">
+                    <span class="detected-mac-label">Detected (this device)</span>
+                    <strong class="mono" id="detectedMacValue">-</strong>
+                  </div>
+                  <button type="button" id="editMacBtn" class="tactile-btn tactile-btn--sm" onclick="toggleManualMacInput(true)">Edit</button>
+                </div>
+                <div id="macManualWrap">
+                  <input type="text" id="macAddressInput" class="field-input field-input--mono" placeholder="e.g. A4:83:E7:2B:91:04" maxlength="17" autocomplete="off" autocapitalize="characters" spellcheck="false" oninput="handleMacTyping(this)" required />
+                </div>
+                <div class="mac-hint-row">
+                  <p class="field-hint" style="margin: 0;">Formats automatically. Up to 2 devices per Student ID.</p>
+                  <button type="button" id="detectMacInlineBtn" class="tactile-btn tactile-btn--sm" onclick="detectMacInline()">Detect my MAC</button>
+                </div>
                 <div id="randomMacWarning" class="alert-box alert-box--warning hidden" style="margin-top: 8px; margin-bottom: 0;">
-                  <span><strong>Randomized / Private MAC Detected:</strong> The second hex digit of your first octet (<span class="mono" id="laaOctetSample"></span>) indicates a randomized private address. Disable <em>Private Wi-Fi Address</em> in Wi-Fi settings so your quota does not reset on reconnect.</span>
+                  <span id="randomMacWarningText"></span>
                 </div>
               </div>
             </div>
-            <button type="submit" id="macSubmitBtn" class="tactile-btn tactile-btn--primary">Register Device MAC</button>
+            <button type="submit" id="macSubmitBtn" class="tactile-btn tactile-btn--primary">Register Device</button>
           </form>
 
-          <div id="macReceiptCard" class="receipt-surface hidden" aria-live="polite">
+          <details id="macHowToDetails" class="diag-details">
+            <summary>How to find your Wi-Fi MAC address</summary>
+            <div class="kv-list" style="display: block; font-size: 0.84rem; line-height: 1.65; color: var(--ink-secondary);">
+              <div><strong>iPhone / iPad:</strong> Settings &gt; Wi-Fi &gt; tap (i) on StudyShield &gt; turn off <em>Private Wi-Fi Address</em> &gt; copy Wi-Fi Address</div>
+              <div><strong>Android:</strong> Settings &gt; Wi-Fi &gt; tap StudyShield &gt; Privacy &gt; choose <em>Use device MAC</em> &gt; copy MAC</div>
+              <div><strong>macOS:</strong> System Settings &gt; Wi-Fi &gt; Details &gt; Hardware MAC Address</div>
+              <div><strong>Windows:</strong> Settings &gt; Network &amp; Internet &gt; Wi-Fi &gt; Hardware properties (Physical address)</div>
+            </div>
+          </details>
+
+          <div id="macReceiptCard" class="receipt-surface hidden" tabindex="-1" aria-live="polite">
             <div class="receipt-head">
               <span class="ticket-code" id="macRecAddr">-</span>
-              <span id="macReceiptBadge" class="status-pill status-pill--pending">PENDING GATEWAY APPROVAL</span>
+              <span id="macReceiptBadge" class="status-pill status-pill--pending">WAITING FOR APPROVAL</span>
             </div>
             <dl class="kv-list" style="margin-top: 0; margin-bottom: 12px;">
               <div class="kv-item">
-                <dt>Student NIM</dt>
+                <dt>Student ID</dt>
                 <dd id="macRecNim">-</dd>
               </div>
               <div class="kv-item">
-                <dt>Assigned QoS Tier</dt>
-                <dd id="macRecSpeed">5 Mbps Standard</dd>
+                <dt>Speed Limit</dt>
+                <dd id="macRecSpeed">5 Mbps</dd>
               </div>
               <div class="kv-item">
-                <dt>Daily Capacity</dt>
+                <dt>Daily Data</dt>
                 <dd id="macRecQuota">3072 MB</dd>
               </div>
             </dl>
+            <p id="macReceiptHint" class="field-hint" style="margin-bottom: 10px;">Waiting for Dorm IT approval. This page updates automatically.</p>
             <div class="action-row">
               <a id="finishCaptiveBtn" href="#" class="tactile-btn tactile-btn--success hidden">Finish Wi-Fi Sign-In</a>
               <button type="button" class="tactile-btn tactile-btn--sm" onclick="resetMacForm()">Register Another Device</button>
@@ -516,39 +505,47 @@
           </div>
         </div>
 
-        <!-- TAB 3: TRAFFIC ENGINEERING (SPEED & CAPACITY LOOKUP) -->
+        <!-- TAB 3: MY SPEED & DATA -->
         <div id="panelQuota" class="tab-panel" role="tabpanel" aria-labelledby="tabBtnQuota" hidden>
           <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
-            <h2 style="margin: 0;">Bandwidth &amp; Daily Data Capacity</h2>
-            <span id="quotaDevicesCount" class="mono" style="font-size: 0.82rem; font-weight: 700; color: var(--ink-secondary);">0 / 2 Devices Registered</span>
+            <h2 style="margin: 0;">Speed &amp; daily data</h2>
+            <span id="quotaDevicesCount" style="font-size: var(--fs-footnote); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink-secondary);">0 / 2 devices</span>
           </div>
           <p class="section-desc">
-            Inspect live gateway speed shaping (Mbps) and daily megabyte consumption enforced for your registered devices.
+            See your current Wi-Fi speed and how much of today's data allowance you've used.
           </p>
 
-          <form onsubmit="lookupStudentDevices(event)" style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: flex-end;">
+          <div id="quotaFormError" class="alert-box alert-box--error hidden" role="alert">
+            <span id="quotaFormErrorText"></span>
+            <div class="alert-actions">
+              <button type="button" id="quotaFormErrorRetry" class="tactile-btn tactile-btn--sm hidden">Retry</button>
+              <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('quotaFormError')">&times;</button>
+            </div>
+          </div>
+
+          <form id="quotaForm" onsubmit="lookupStudentDevices(event)" novalidate style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: flex-end;">
             <div class="field-group" style="flex: 1 1 210px;">
-              <label class="field-label" for="quotaNimInput">Lookup Student ID (NIM)</label>
-              <input type="text" id="quotaNimInput" class="field-input field-input--mono" placeholder="Enter Student NIM (e.g. 012202600029)" required />
+              <label class="field-label" for="quotaNimInput">Student ID (NIM)</label>
+              <input type="text" id="quotaNimInput" class="field-input" style="font-variant-numeric: tabular-nums;" inputmode="numeric" pattern="[0-9]*" autocomplete="username" maxlength="15" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'quotaFormError')" required />
             </div>
             <button type="submit" class="tactile-btn tactile-btn--primary">Check Status</button>
           </form>
 
           <div id="studentDevicesList" aria-live="polite">
-            <div class="alert-box alert-box--info" style="margin-bottom: 0;">Enter your Student NIM above to query live gateway speed caps and daily usage.</div>
+            <div class="alert-box alert-box--info" style="margin-bottom: 0;">Enter your Student ID above to check your speed and daily data.</div>
           </div>
         </div>
       </section>
 
-      <!-- Local Gateway Helper & Root CA Card (desktop bottom-left; mobile below form) -->
-      <div class="gateway-utility-strip">
+      <!-- Campus HTTPS Certificate strip (hidden automatically off dorm network) -->
+      <div class="gateway-utility-strip" id="gatewayUtilityStrip">
         <div class="gateway-utility-head">
-          <p class="gateway-utility-label">Local Gateway &amp; Campus CA</p>
+          <p class="gateway-utility-label">Campus HTTPS Certificate</p>
           <span class="gateway-utility-endpoint" id="gatewayStripEndpoint">http://192.168.2.1:8787</span>
         </div>
+        <p class="gateway-utility-desc">Install once on dorm Wi-Fi so blocked pages open without browser security warnings.</p>
         <div class="gateway-utility-actions">
-          <a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--sm">Detect MAC Helper</a>
-          <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--primary tactile-btn--sm">Install Campus Root CA (/ca.crt)</a>
+          <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--sm">Install Certificate</a>
         </div>
       </div>
     </div>
@@ -556,8 +553,8 @@
 
   <footer class="site-footer">
     <div class="footer-inner">
-      <span>President University - Dormitory Network Access Control</span>
-      <span class="mono" style="font-size: 0.78rem;">MAC NAC + QOS SHAPING + DNS FILTER</span>
+      <span>President University · Dorm Wi-Fi</span>
+      <span style="font-size: var(--fs-footnote); font-weight: 600;">StudyShield</span>
     </div>
   </footer>
 
@@ -597,11 +594,14 @@
 
     const FQDN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
     const PROTOCOL_TYPO_REGEX = /^https?\.(?=[a-z0-9-]+\.[a-z]{2,24}$|[a-z0-9-]+\.[a-z0-9-]+\.[a-z]{2,24}$)/;
+    const MAC_FULL_REGEX = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/;
     const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-    let detectedClientText = "Detecting endpoint...";
-    let lastSummaryDomain = "";
-    let lastSummaryCategory = "Dormitory Content & Threat Policy";
+    let detectedClientText = "Checking...";
+    let detectedLocalMac = "";
+    let currentTargetDomain = "";
+    let currentTargetFullUrl = null;
+    let currentTargetCategory = "Dorm Wi-Fi content filter";
     let studentPassesCache = [];
     let studentDevicesCache = [];
     let currentPortalTab = "content";
@@ -615,6 +615,9 @@
     let passesRefreshTick = 0;
     let portalToastTimer = null;
     let currentGatewayHelperBase = "http://192.168.2.1:8787";
+    let isCaptiveMode = false;
+    let lastTicketVisualState = null;
+    let lastTicketVisualOpts = null;
 
     // =========================================================================
     // 2. THEME, LIVE STUDY WINDOW & SHARED HELPERS
@@ -626,6 +629,23 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function friendlyErrorMessage(err) {
+      const msg = String((err && err.message) || err || "");
+      if (
+        !navigator.onLine ||
+        /failed to fetch|networkerror|load failed|network request failed|upstream request timeout|timeout|err_internet|aborted/i.test(msg)
+      ) {
+        return "Can't reach StudyShield. Make sure you're connected to dorm Wi-Fi, then try again.";
+      }
+      if (!msg) return "Something went wrong. Please try again.";
+      return msg.replace(/^TypeError:\s*/i, "");
+    }
+
+    function setOfflineBannerVisible(visible) {
+      const el = document.getElementById("offlineBanner");
+      if (el) el.classList.toggle("hidden", !visible);
     }
 
     function updateThemeButtonLabel() {
@@ -643,7 +663,6 @@
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("studyshield_theme", next); } catch {}
       updateThemeButtonLabel();
-      showPortalToast(next === "dark" ? "Switched to Obsidian Dark theme" : "Switched to Porcelain Light theme");
       requestAnimationFrame(positionPortalTabThumb);
     }
 
@@ -698,6 +717,12 @@
       return { h: num("hour"), m: num("minute"), s: num("second") };
     }
 
+    function isStudyHoursNow() {
+      const { h, m, s } = getWibClockParts();
+      const nowSec = h * 3600 + m * 60 + s;
+      return nowSec >= 19 * 3600 && nowSec < 23 * 3600;
+    }
+
     function updateStudyWindowPill() {
       const pill = document.getElementById("studyWindowPill");
       if (!pill) return;
@@ -710,26 +735,11 @@
         const hrs = Math.floor(remMins / 60);
         const mins = remMins % 60;
         pill.setAttribute("data-window", "active");
-        pill.textContent = `Study Hours Active (${hrs}h ${mins}m left)`;
+        pill.textContent = `Study hours active (${hrs}h ${mins}m left)`;
       } else {
         pill.setAttribute("data-window", "open");
-        pill.textContent = "Open Hours (Study Window 19:00 WIB)";
+        pill.textContent = "Open hours · Study window 19:00 WIB";
       }
-    }
-
-    function formatWibTimestamp() {
-      const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Jakarta",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false
-      }).formatToParts(new Date());
-      const get = (type) => parts.find((p) => p.type === type)?.value || "00";
-      return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}:${get("second")} WIB`;
     }
 
     function formatWibTimeOnly() {
@@ -752,13 +762,16 @@
       return `${mins}:${secs}`;
     }
 
-    function generateIncidentRef() {
-      const now = new Date();
-      const y = now.getFullYear();
-      const m = String(now.getMonth() + 1).padStart(2, "0");
-      const d = String(now.getDate()).padStart(2, "0");
-      const rand = Math.floor(1000 + Math.random() * 9000);
-      return `NAC-${y}${m}${d}-${rand}`;
+    function validateNim(raw) {
+      const trimmed = String(raw || "").trim();
+      if (!trimmed) return { valid: false, reason: "Enter your Student ID (NIM)." };
+      if (!/^\d+$/.test(trimmed)) {
+        return { valid: false, reason: "Student ID must contain numbers only (e.g. 012202600029)." };
+      }
+      if (trimmed.length < 10 || trimmed.length > 14) {
+        return { valid: false, reason: "Enter your full 12-digit Student ID (e.g. 012202600029)." };
+      }
+      return { valid: true, nim: trimmed };
     }
 
     function cleanDomain(raw) {
@@ -778,21 +791,21 @@
 
     function validateDomain(rawInput) {
       const trimmed = String(rawInput || "").trim();
-      if (!trimmed) return { valid: false, reason: "Target website field cannot be empty." };
-      if (/\s/.test(trimmed)) return { valid: false, reason: "Website domains cannot contain spaces." };
+      if (!trimmed) return { valid: false, reason: "Enter the website you want to unblock." };
+      if (/\s/.test(trimmed)) return { valid: false, reason: "Website addresses cannot contain spaces." };
       const cleaned = cleanDomain(trimmed);
       if (!cleaned || !cleaned.includes(".")) {
-        return { valid: false, reason: "Missing top-level domain extension (e.g., .com, .org, .ac.id)." };
+        return { valid: false, reason: "Include the ending like .com, .org, or .ac.id." };
       }
       if (PROTOCOL_TYPO_REGEX.test(cleaned)) {
         const suggestion = cleaned.replace(/^https?\./, "");
         return {
           valid: false,
-          reason: `Malformed prefix detected ('https.' or 'http.'). Enter the domain directly, such as ${suggestion}.`
+          reason: `Remove the 'https.' prefix and enter just ${suggestion}.`
         };
       }
       if (!FQDN_REGEX.test(cleaned)) {
-        return { valid: false, reason: "Invalid domain syntax or unsupported characters detected." };
+        return { valid: false, reason: "That doesn't look like a valid website address (e.g. netflix.com)." };
       }
       return { valid: true, domain: cleaned };
     }
@@ -841,29 +854,53 @@
       }
     }
 
-    function showFormBanner(bannerId, message) {
+    function showFormBanner(bannerId, message, retryFn = null) {
       const banner = document.getElementById(bannerId);
       const textEl = document.getElementById(`${bannerId}Text`);
+      const retryBtn = document.getElementById(`${bannerId}Retry`);
       if (!banner || !textEl) return;
       textEl.textContent = message;
+      if (retryBtn) {
+        if (typeof retryFn === "function") {
+          retryBtn.onclick = retryFn;
+          retryBtn.classList.remove("hidden");
+        } else {
+          retryBtn.onclick = null;
+          retryBtn.classList.add("hidden");
+        }
+      }
       banner.classList.remove("hidden");
     }
 
     function hideFormBanner(bannerId) {
       const banner = document.getElementById(bannerId);
+      const retryBtn = document.getElementById(`${bannerId}Retry`);
+      if (retryBtn) {
+        retryBtn.onclick = null;
+        retryBtn.classList.add("hidden");
+      }
       if (banner) banner.classList.add("hidden");
     }
 
-    function clearFieldError(inputEl, bannerId) {
-      if (inputEl) inputEl.classList.remove("input-invalid");
-      if (bannerId) hideFormBanner(bannerId);
+    function setFieldError(inputEl, bannerId, message, retryFn = null) {
+      if (inputEl) {
+        inputEl.classList.add("input-invalid");
+        inputEl.setAttribute("aria-invalid", "true");
+        inputEl.setAttribute("aria-describedby", `${bannerId}Text`);
+      }
+      showFormBanner(bannerId, message, retryFn);
+      if (inputEl && typeof inputEl.focus === "function") {
+        inputEl.focus();
+      }
     }
 
-    function updateDiagSummaryStrip() {
-      const el = document.getElementById("diagSummaryStrip");
-      if (!el) return;
-      const hostTxt = lastSummaryDomain ? lastSummaryDomain : "no host selected";
-      el.textContent = `Target: ${hostTxt} | Policy: ${lastSummaryCategory} | Client: ${detectedClientText}`;
+    function clearFieldError(inputEl, bannerId) {
+      if (inputEl) {
+        inputEl.classList.remove("input-invalid");
+        inputEl.removeAttribute("aria-invalid");
+        inputEl.removeAttribute("aria-describedby");
+      }
+      if (bannerId) hideFormBanner(bannerId);
     }
 
     // =========================================================================
@@ -927,9 +964,11 @@
         Object.entries(keyToEl).forEach(([k, el]) => {
           if (!el) return;
           const idx = passOrder.indexOf(k);
+          const isFront = idx === 2;
           el.setAttribute("data-slot", SLOT_NAMES[idx] || "back");
-          if (k === "unblock") el.setAttribute("data-tab-active", String(idx === 2));
-          else el.setAttribute("aria-pressed", String(idx === 2));
+          el.setAttribute("tabindex", isFront ? "-1" : "0");
+          el.setAttribute("aria-pressed", String(isFront));
+          if (k === "unblock") el.setAttribute("data-tab-active", String(isFront));
         });
         return;
       }
@@ -946,14 +985,16 @@
         if (!el) return;
         const idx = passOrder.indexOf(k);
         const slot = SLOT_NAMES[idx] || "back";
+        const isFront = slot === "front";
         el.classList.remove("is-popping-front");
         el.setAttribute("data-slot", slot);
-        if (slot !== "front") {
+        el.setAttribute("tabindex", isFront ? "-1" : "0");
+        el.setAttribute("aria-pressed", String(isFront));
+        if (!isFront) {
           el.style.setProperty("--rx", "0deg");
           el.style.setProperty("--ry", "0deg");
         }
-        if (k === "unblock") el.setAttribute("data-tab-active", String(slot === "front"));
-        else el.setAttribute("aria-pressed", String(slot === "front"));
+        if (k === "unblock") el.setAttribute("data-tab-active", String(isFront));
       });
 
       const incoming = keyToEl[normalized];
@@ -976,45 +1017,81 @@
         document.getElementById("macNimInput")?.value.trim() ||
         document.getElementById("quotaNimInput")?.value.trim() ||
         "";
-      const matchedDev = studentDevicesCache[0] || null;
       const devCount = studentDevicesCache.length;
+      const inputMac = normalizeMac(document.getElementById("macAddressInput")?.value || "");
+      const localMac = normalizeMac(detectedLocalMac || "");
 
-      // 1. Update Card 2 (Device NAC Pass) & Card 3 (Speed & Quota Pass) from live studentDevicesCache
-      const macDisplay = matchedDev
-        ? matchedDev.mac_address
-        : (document.getElementById("macAddressInput")?.value.trim() || "Awaiting NIM");
+      let matchedDev = null;
+      if (devCount > 0) {
+        const currentMac = localMac || inputMac;
+        matchedDev =
+          (currentMac && studentDevicesCache.find((d) => normalizeMac(d.mac_address) === currentMac)) ||
+          studentDevicesCache.find((d) => d.status === "approved") ||
+          studentDevicesCache[0];
+      }
+
+      const otherDevs = matchedDev ? studentDevicesCache.filter((d) => d !== matchedDev) : [];
+      const otherBlocked = otherDevs.filter((d) => d.status === "blocked").length;
+      const otherThrottled = otherDevs.filter(
+        (d) => d.status === "approved" && (Boolean(d.is_throttled) || Number(d.used_mb || 0) >= Number(d.quota_mb ?? 3072))
+      ).length;
+      const allBlocked = devCount > 0 && studentDevicesCache.every((d) => d.status === "blocked");
+
+      const realMac = matchedDev
+        ? normalizeMac(matchedDev.mac_address)
+        : (MAC_FULL_REGEX.test(inputMac) ? inputMac : (MAC_FULL_REGEX.test(localMac) ? localMac : ""));
+      const hasRealMac = MAC_FULL_REGEX.test(realMac);
+      const macDisplay = hasRealMac ? realMac : "No device yet";
+
+      const copyMacBtn = document.getElementById("nac-copy-mac-btn");
+      if (copyMacBtn) {
+        copyMacBtn.classList.toggle("hidden", !hasRealMac);
+      }
 
       if (macPassCard) {
         let nacState = "pending";
         let nacBadge = "UNREGISTERED";
-        let nacPosture = "Awaiting Enrollment";
+        let nacPosture = "Not registered";
         if (matchedDev) {
-          if (matchedDev.status === "approved") {
-            nacState = "approved";
-            nacBadge = "ADMITTED";
-            nacPosture = "Hardware Admitted";
-          } else if (matchedDev.status === "blocked") {
+          if (allBlocked || matchedDev.status === "blocked") {
             nacState = "blocked";
             nacBadge = "BLOCKED";
-            nacPosture = "Blocked by Policy";
+            nacPosture = "Blocked by IT";
+          } else if (matchedDev.status === "approved") {
+            nacState = "approved";
+            nacBadge = otherBlocked > 0 ? "1 BLOCKED" : "ADMITTED";
+            nacPosture = otherBlocked > 0 ? `${devCount - otherBlocked} approved · ${otherBlocked} blocked` : "Approved";
           } else {
             nacState = "pending";
             nacBadge = "PENDING";
-            nacPosture = "Awaiting Admin";
+            nacPosture = "Waiting for IT";
           }
+        } else if (hasRealMac) {
+          nacPosture = "Ready to register";
         }
+
+        const macNote = matchedDev
+          ? (otherBlocked > 0
+              ? `${matchedDev.device_name} · ${otherBlocked} other device blocked`
+              : `${matchedDev.device_name} · ${matchedDev.last_ip || "Not connected"}`)
+          : (hasRealMac
+              ? "Detected this device · submit below to register"
+              : (nim ? `No devices registered for ${nim}` : "Enter your Student ID to load your devices"));
+
         macPassCard.setAttribute("data-nac-state", nacState);
         document.getElementById("nac-pass-state-text").textContent = nacBadge;
-        document.getElementById("stack-mac-meta").textContent = `${devCount}/2 · ${matchedDev ? matchedDev.mac_address : "Register MAC"}`;
+        const macPeekEl = document.getElementById("stack-mac-meta");
+        macPeekEl.textContent = otherBlocked > 0
+          ? `${devCount}/2 · ${otherBlocked} blocked`
+          : `${devCount}/2 · ${hasRealMac ? realMac : "Register device"}`;
+        macPeekEl.dataset.short = otherBlocked > 0 ? `${devCount}/2 · 1 blocked` : `${devCount}/2`;
         document.getElementById("nac-pass-mac").textContent = macDisplay;
-        document.getElementById("nac-pass-note").textContent = matchedDev
-          ? `${matchedDev.device_name} | IP ${matchedDev.last_ip || "Awaiting Wi-Fi"}`
-          : (nim ? `No devices registered for NIM ${nim}` : "Enter your Student ID (NIM) to load registered devices");
+        document.getElementById("nac-pass-note").textContent = macNote;
         document.getElementById("nac-ring-progress").style.strokeDashoffset = (circumference * (1 - Math.min(1, devCount / 2))).toFixed(2);
         document.getElementById("nac-ring-main").textContent = `${devCount}/2`;
-        document.getElementById("nac-meta-nim").textContent = nim || "Not Set";
-        document.getElementById("nac-meta-device").textContent = matchedDev ? matchedDev.device_name : "No Device";
-        document.getElementById("nac-meta-ip").textContent = matchedDev ? (matchedDev.last_ip || "Awaiting Wi-Fi") : "Awaiting Wi-Fi";
+        document.getElementById("nac-meta-nim").textContent = nim || "Not entered";
+        document.getElementById("nac-meta-device").textContent = matchedDev ? matchedDev.device_name : (hasRealMac ? "This device" : "None");
+        document.getElementById("nac-meta-ip").textContent = matchedDev ? (matchedDev.last_ip || "Not connected") : "Not connected";
         document.getElementById("nac-meta-posture").textContent = nacPosture;
       }
 
@@ -1027,52 +1104,71 @@
         const isPending = matchedDev && matchedDev.status === "pending";
 
         let quotaState = "normal";
-        let quotaBadge = "STUDY TIER";
-        let speedText = matchedDev ? `${matchedDev.speed_limit_mbps || 5} Mbps` : "5 Mbps Std";
-        let gatewayCapText = "Standard Shaping";
+        let quotaBadge = "STANDARD";
+        let speedText = matchedDev ? `${matchedDev.speed_limit_mbps || 5} Mbps` : "5 Mbps";
+        let speedStatusText = "Standard";
         if (isBlocked) {
           quotaState = "blocked";
           quotaBadge = "BLOCKED";
-          speedText = "0 Mbps BLOCKED";
-          gatewayCapText = "Access Blocked";
+          speedText = "0 Mbps";
+          speedStatusText = "Blocked by IT";
         } else if (isPending) {
           quotaState = "normal";
           quotaBadge = "PENDING";
-          speedText = "0 Mbps PENDING";
-          gatewayCapText = "Awaiting Approval";
+          speedText = "Pending";
+          speedStatusText = "Waiting for IT";
         } else if (isThrottled) {
           quotaState = "throttled";
           quotaBadge = "THROTTLED";
-          speedText = "0.5 Mbps THROTTLED";
-          gatewayCapText = "0.5 Mbps Cap Active";
+          speedText = "0.5 Mbps";
+          speedStatusText = "Resets 00:00 WIB";
         } else if (matchedDev) {
-          gatewayCapText = `${matchedDev.speed_limit_mbps || 5} Mbps Approved`;
+          speedStatusText = otherBlocked > 0 ? `${otherBlocked} other blocked` : `${matchedDev.speed_limit_mbps || 5} Mbps active`;
+        }
+
+        let quotaNote = nim ? `No devices found for ${nim}` : "Enter your Student ID to check today's usage";
+        if (matchedDev) {
+          if (isBlocked) {
+            quotaNote = "Device blocked by Dorm IT · contact Dorm IT";
+          } else if (isThrottled) {
+            quotaNote = "Daily data used up · 0.5 Mbps until 00:00 WIB";
+          } else {
+            const remMb = Math.max(0, quotaMb - usedMb).toFixed(1);
+            quotaNote = `${usedMb.toFixed(1)} / ${quotaMb} MB used · ${remMb} MB left`;
+            if (otherBlocked > 0) quotaNote += ` · ${otherBlocked} blocked`;
+            else if (otherThrottled > 0) quotaNote += ` · ${otherThrottled} throttled`;
+          }
         }
 
         quotaPassCard.setAttribute("data-quota-state", quotaState);
         document.getElementById("quota-pass-state-text").textContent = quotaBadge;
-        document.getElementById("stack-quota-meta").textContent = matchedDev
+        const quotaPeekEl = document.getElementById("stack-quota-meta");
+        quotaPeekEl.textContent = matchedDev
           ? `${speedText} · ${usedMb.toFixed(0)}/${quotaMb} MB`
-          : "5 Mbps Std · 3072 MB Cap";
+          : "5 Mbps · 3072 MB/day";
+        quotaPeekEl.dataset.short = matchedDev ? `${pctUsed}%` : "5 Mbps";
         document.getElementById("quota-pass-speed").textContent = speedText;
-        document.getElementById("quota-pass-note").textContent = matchedDev
-          ? `${usedMb.toFixed(1)} / ${quotaMb} MB used | ${Math.max(0, quotaMb - usedMb).toFixed(1)} MB remaining`
-          : (nim ? `No telemetry found for NIM ${nim}` : "Enter NIM to query live MB usage & shaping");
+        document.getElementById("quota-pass-note").textContent = quotaNote;
         document.getElementById("quota-pass-bar-fill").style.width = `${pctUsed}%`;
         document.getElementById("quota-ring-progress").style.strokeDashoffset = (circumference * (1 - pctUsed / 100)).toFixed(2);
         document.getElementById("quota-ring-main").textContent = `${pctUsed}%`;
-        document.getElementById("quota-meta-nim").textContent = nim || "Not Set";
-        document.getElementById("quota-meta-device").textContent = matchedDev ? matchedDev.device_name : "No Device";
-        document.getElementById("quota-meta-cap").textContent = `${quotaMb} MB / Day`;
-        document.getElementById("quota-meta-tether").textContent = gatewayCapText;
+        document.getElementById("quota-meta-nim").textContent = nim || "Not entered";
+        document.getElementById("quota-meta-device").textContent = matchedDev ? matchedDev.device_name : "None";
+        document.getElementById("quota-meta-cap").textContent = `${quotaMb} MB / day`;
+        document.getElementById("quota-meta-tether").textContent = speedStatusText;
       }
 
-      // 2. Update Card 1 (Dorm Pass) metadata + back face telemetry
-      document.getElementById("pass-nim-value").textContent = nim || "Not Set";
-      document.getElementById("pass-mac-value").textContent = macDisplay;
+      document.getElementById("pass-nim-value").textContent = nim || "Not entered";
+      document.getElementById("pass-mac-value").textContent = hasRealMac ? realMac : "Not registered";
       document.getElementById("pass-qos-value").textContent = matchedDev
-        ? (matchedDev.status === "blocked" ? "0 Mbps Blocked" : (Boolean(matchedDev.is_throttled) || Number(matchedDev.used_mb || 0) >= Number(matchedDev.quota_mb ?? 3072) ? "0.5 Mbps Throttled" : `${matchedDev.speed_limit_mbps || 5} Mbps Tier`))
-        : "5 Mbps Study Tier";
+        ? (matchedDev.status === "blocked"
+            ? "0 Mbps blocked"
+            : (matchedDev.status === "pending"
+                ? "Pending approval"
+                : (Boolean(matchedDev.is_throttled) || Number(matchedDev.used_mb || 0) >= Number(matchedDev.quota_mb ?? 3072)
+                    ? "0.5 Mbps throttled"
+                    : `${matchedDev.speed_limit_mbps || 5} Mbps`)))
+        : "5 Mbps standard";
       document.getElementById("pass-back-client-ip").textContent = detectedClientText;
     }
 
@@ -1089,40 +1185,43 @@
       }
 
       let nextState = "restricted";
-      let badgeTxt = "RESTRICTED";
-      let domainTxt = cleaned || "Awaiting host";
+      let badgeTxt = "FILTER";
+      let domainTxt = cleaned || "No site selected";
       let noteTxt = cleaned
         ? info.category
-        : "Enter a blocked domain or submit an exception ticket";
-      let gwPosture = "Study Window Enforced";
+        : "Enter a blocked site to request temporary access";
+      let gwPosture = isStudyHoursNow() ? "Study hours active" : "Filter active";
       let ringMainTxt = "LOCK";
-      let ringSubTxt = cleaned && info?.ruleId ? ("RULE " + info.ruleId.replace("#", "")) : "NAC";
+      let ringSubTxt = cleaned && info?.ruleId ? ("RULE " + info.ruleId.replace("#", "")) : "FILTER";
       let offset = circumference;
+      let shortPeek = "READY";
 
       if (cleaned && info?.phishing) {
         nextState = "restricted";
         badgeTxt = "PERMANENT LOCK";
-        noteTxt = "Locked by Rule #001 (Phishing Threat Feed)";
-        gwPosture = "Zero Exceptions";
+        noteTxt = "Blocked for security (Rule #001)";
+        gwPosture = "Cannot unblock";
         ringMainTxt = "LOCK";
         ringSubTxt = "RULE 001";
-        offset = circumference;
+        shortPeek = "LOCKED";
       } else if (cleaned && !info?.phishing) {
         nextState = "restricted";
-        badgeTxt = `RULE ${(info.ruleId || "#201").replace("#", "")} LOCK`;
+        badgeTxt = "BLOCKED";
         noteTxt = info.category;
-        gwPosture = "Study Window Enforced";
+        gwPosture = isStudyHoursNow() ? "Study hours rule" : "Blocked by filter";
         ringMainTxt = "LOCK";
         ringSubTxt = (info.ruleId || "#201").replace("#", "RULE ");
-        offset = circumference;
+        shortPeek = "LOCKED";
       }
 
       statusTagEl.textContent = badgeTxt;
       document.getElementById("pass-domain-value").textContent = domainTxt;
       document.getElementById("pass-rule-note").textContent = noteTxt;
       document.getElementById("pass-gateway-value").textContent = gwPosture;
-      document.getElementById("pass-back-rule").textContent = info ? info.category : "Dormitory Content & Threat Policy";
-      document.getElementById("stack-unblock-meta").textContent = `${cleaned || "Dorm Policy"} · ${badgeTxt}`;
+      document.getElementById("pass-back-rule").textContent = info ? info.category : "Dorm Wi-Fi content filter";
+      const unblockPeek = document.getElementById("stack-unblock-meta");
+      unblockPeek.textContent = `${cleaned || "Dorm Wi-Fi"} · ${badgeTxt}`;
+      unblockPeek.dataset.short = shortPeek;
       ringEl.style.strokeDashoffset = offset.toFixed(2);
       ringMain.textContent = ringMainTxt;
       ringSub.textContent = ringSubTxt;
@@ -1137,7 +1236,7 @@
       passCard.setAttribute("data-state", nextState);
     }
 
-    function updateDormPassForTicketState(stateAttr, badgeText, domainText, noteText, postureText, ringMainTxt, ringSubTxt, progressRatio) {
+    function updateDormPassForTicketState(stateAttr, badgeText, domainText, noteText, postureText, ringMainTxt, ringSubTxt, progressRatio, shortPeek = null) {
       if (!passCard) return;
       const circumference = 2 * Math.PI * 37;
       document.getElementById("statusTag").textContent = badgeText;
@@ -1147,7 +1246,9 @@
       document.getElementById("pass-ring-progress").style.strokeDashoffset = (circumference * (1 - progressRatio)).toFixed(2);
       document.getElementById("pass-ring-main").textContent = ringMainTxt;
       document.getElementById("pass-ring-sub").textContent = ringSubTxt;
-      document.getElementById("stack-unblock-meta").textContent = `${domainText} · ${badgeText}`;
+      const unblockPeek = document.getElementById("stack-unblock-meta");
+      unblockPeek.textContent = `${domainText} · ${badgeText}`;
+      unblockPeek.dataset.short = shortPeek || ringMainTxt || badgeText;
       passCard.setAttribute("data-state", stateAttr);
       lastPassStateKey = stateAttr + "::" + domainText + "::" + badgeText;
     }
@@ -1177,6 +1278,41 @@
       thumb.style.opacity = "1";
     }
 
+    function syncHeroForCurrentTab() {
+      const h1 = document.getElementById("pageHeading");
+      const lead = document.getElementById("leadText");
+      if (!h1 || !lead) return;
+
+      if (currentPortalTab === "mac" && isCaptiveMode) {
+        document.title = "Register this device - StudyShield";
+        h1.textContent = "Register this device to get online";
+        lead.textContent = "Enter your Student ID and device name so Dorm IT can approve your Wi-Fi access.";
+        return;
+      }
+
+      if (currentPortalTab === "content") {
+        if (lastTicketVisualState && lastTicketVisualOpts) {
+          syncUnblockPageState(lastTicketVisualState, lastTicketVisualOpts);
+        } else {
+          renderTargetContext(currentTargetDomain, currentTargetFullUrl);
+        }
+        return;
+      }
+
+      if (currentPortalTab === "mac") {
+        document.title = "Register a device - StudyShield";
+        h1.textContent = "Register your device";
+        lead.textContent = "Add your laptop or phone once to connect to dorm Wi-Fi (up to 2 devices).";
+        return;
+      }
+
+      if (currentPortalTab === "quota") {
+        document.title = "My speed & data - StudyShield";
+        h1.textContent = "Your Wi-Fi speed & daily data";
+        lead.textContent = "Check your live speed tier, daily data usage, and device approval status.";
+      }
+    }
+
     function switchPortalTab(tab) {
       const panels = { content: "panelContent", mac: "panelMac", quota: "panelQuota" };
       const buttons = { content: "tabBtnContent", mac: "tabBtnMac", quota: "tabBtnQuota" };
@@ -1188,10 +1324,12 @@
         document.getElementById(panels[key]).hidden = !isActive;
         const btn = document.getElementById(buttons[key]);
         btn.setAttribute("aria-selected", isActive ? "true" : "false");
+        btn.setAttribute("tabindex", isActive ? "0" : "-1");
       }
 
       bringPassToFront(targetTab, { animate: true });
       updateMobileWalletCta(targetTab);
+      syncHeroForCurrentTab();
       requestAnimationFrame(positionPortalTabThumb);
 
       if (targetTab === "content") {
@@ -1200,6 +1338,7 @@
       }
 
       if (targetTab === "mac") {
+        updateMacLimitBanner();
         const receiptVisible = !document.getElementById("macReceiptCard").classList.contains("hidden");
         if (activePendingMac && receiptVisible && !macPollTimer) {
           startMacPoll(activePendingMac);
@@ -1210,7 +1349,7 @@
 
       if (targetTab === "quota") {
         const nim = document.getElementById("quotaNimInput").value.trim();
-        if (nim) {
+        if (nim && validateNim(nim).valid) {
           fetchStudentDevices(nim);
           startQuotaLiveSync(nim);
         }
@@ -1225,13 +1364,14 @@
       const lbl = document.getElementById("walletMobileActionLabel");
       if (!lbl) return;
       if (tab === "mac") {
-        lbl.textContent = "Register This Device";
+        const macRec = document.getElementById("macReceiptCard");
+        lbl.textContent = macRec && !macRec.classList.contains("hidden") ? "View Device Status" : "Register This Device";
       } else if (tab === "quota") {
-        lbl.textContent = "Check Speed & Quota";
+        lbl.textContent = "Check Speed & Data";
       } else {
         const receiptEl = document.getElementById("receiptCard");
         const hasReceipt = receiptEl && !receiptEl.classList.contains("hidden");
-        lbl.textContent = hasReceipt ? "View Active Pass" : "Open Unblock Form";
+        lbl.textContent = hasReceipt ? "View Active Pass" : "Request Site Access";
       }
     }
 
@@ -1262,8 +1402,8 @@
           const macFormVisible = !document.getElementById("macForm").classList.contains("hidden");
           if (macFormVisible) {
             const macNim = document.getElementById("macNimInput");
-            const macAddr = document.getElementById("macAddressInput");
-            targetEl = macNim && !macNim.value.trim() ? macNim : macAddr;
+            const devName = document.getElementById("deviceNameInput");
+            targetEl = macNim && !macNim.value.trim() ? macNim : devName;
           }
         } else if (currentPortalTab === "quota") {
           targetEl = document.getElementById("quotaNimInput");
@@ -1287,6 +1427,7 @@
       if (!nim) {
         studentDevicesCache = [];
         renderWalletPasses();
+        updateMacLimitBanner();
         return;
       }
       if (!supabaseClient) {
@@ -1299,6 +1440,7 @@
         if (seq !== walletDevicesSeq || error || !Array.isArray(data)) return;
         studentDevicesCache = data;
         renderWalletPasses();
+        updateMacLimitBanner();
       } catch {}
     }
 
@@ -1306,8 +1448,10 @@
       const nim = String(rawNim || "").trim();
       if (!nim) return;
       syncNimInputs(nim);
-      loadStudentActivePasses(nim);
-      loadStudentWalletTelemetry(nim);
+      if (validateNim(nim).valid) {
+        loadStudentActivePasses(nim);
+        loadStudentWalletTelemetry(nim);
+      }
     }
 
     // =========================================================================
@@ -1329,21 +1473,17 @@
 
     function applyGatewayBaseUrl(base) {
       currentGatewayHelperBase = base;
-      const helperEl = document.getElementById("localHelperLink");
       const caEl = document.getElementById("localCaLink");
-      const passCaEl = document.getElementById("pass-install-ca-btn");
       const epEl = document.getElementById("gatewayStripEndpoint");
-      if (helperEl) helperEl.href = `${base}/`;
       if (caEl) caEl.href = `${base}/ca.crt`;
-      if (passCaEl) passCaEl.href = `${base}/ca.crt`;
       if (epEl) epEl.textContent = base;
     }
 
     async function detectRealNetworkTelemetry() {
-      const targetEl = document.getElementById("diagClientIp");
       let localIp = null;
       let detectedGateway = null;
       let publicIp = null;
+      let gatewayReachable = false;
 
       const host = window.location.hostname;
       const isPrivateHost = (h) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost$|127\.0\.0\.1$)/.test(h);
@@ -1351,13 +1491,21 @@
         applyGatewayBaseUrl(window.location.origin);
         const who = await fetchJsonWithTimeout("/api/whoami", 1500);
         if (who && who.ok) {
+          gatewayReachable = true;
           if (who.ip && who.ip !== "127.0.0.1" && who.ip !== "::1") localIp = who.ip;
           if (who.gatewayIp) detectedGateway = who.gatewayIp;
           if (who.mac) {
-            const macEl = document.getElementById("macAddressInput");
-            if (macEl && !macEl.value) {
-              macEl.value = who.mac;
-              handleMacTyping(macEl);
+            const cleanWhoMac = normalizeMac(who.mac);
+            if (MAC_FULL_REGEX.test(cleanWhoMac)) {
+              detectedLocalMac = cleanWhoMac;
+              const macEl = document.getElementById("macAddressInput");
+              if (macEl && !macEl.value) {
+                macEl.value = cleanWhoMac;
+                showDetectedMacBar(cleanWhoMac);
+                handleMacTyping(macEl);
+              } else {
+                renderWalletPasses();
+              }
             }
           }
         }
@@ -1392,7 +1540,13 @@
         if (octets.length === 4) {
           const derivedGw = detectedGateway || `${octets[0]}.${octets[1]}.${octets[2]}.1`;
           applyGatewayBaseUrl(`http://${derivedGw}:8787`);
+          gatewayReachable = true;
         }
+      }
+
+      const strip = document.getElementById("gatewayUtilityStrip");
+      if (strip) {
+        strip.classList.toggle("hidden", !gatewayReachable && !isPrivateHost(host));
       }
 
       const ipData = await fetchJsonWithTimeout("https://api64.ipify.org?format=json", 2000);
@@ -1401,27 +1555,27 @@
       if (localIp && publicIp && localIp !== publicIp) {
         const octets = localIp.split(".");
         const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
-        detectedClientText = `${localIp} / GW ${gateway} | WAN ${publicIp}`;
+        detectedClientText = `${localIp} / GW ${gateway}`;
       } else if (localIp) {
         const octets = localIp.split(".");
         const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
-        detectedClientText = `${localIp} / ${gateway} (Dorm-Gateway)`;
+        detectedClientText = `${localIp} / GW ${gateway}`;
       } else if (publicIp) {
-        detectedClientText = `${publicIp} / NAT-GW (Dorm-Gateway)`;
+        detectedClientText = `${publicIp} (Dorm Wi-Fi)`;
       } else {
-        detectedClientText = "Local Client (Dorm-Gateway)";
+        detectedClientText = "Dorm Wi-Fi client";
       }
-      targetEl.textContent = detectedClientText;
-      document.getElementById("pass-back-client-ip").textContent = detectedClientText;
-      updateDiagSummaryStrip();
+      const backIpEl = document.getElementById("pass-back-client-ip");
+      if (backIpEl) backIpEl.textContent = detectedClientText;
     }
 
     // =========================================================================
-    // 6. TAB 1: CONTENT MODERATION, QUICK REASONS & PASS RESTORE
+    // 6. TAB 1: UNBLOCK A SITE, QUICK REASONS & PASS RESTORE
     // =========================================================================
     let currentPhishing = false;
     let activeTicketCode = null;
     let activeTicketDomain = "";
+    let activeTicketAppName = "";
     let activeTicketPoll = null;
     let activeTicketCountdown = null;
     let approvalReadyTimer = null;
@@ -1429,6 +1583,7 @@
     let activeTotalMs = 60000;
     let approvalDetected = false;
     let ticketPollInFlight = false;
+    let ticketPollFailures = 0;
 
     function inferPolicy(domain) {
       const d = cleanDomain(domain);
@@ -1439,9 +1594,9 @@
         return {
           name: formatAppName(d),
           urlDisplay: d ? `https://www.${d}/` : "-",
-          category: "Phishing & Malware Threat Feed (Rule #001)",
+          category: "Phishing & Malware Protection (Rule #001)",
           ruleId: "#001",
-          window: "24/7 Permanent Security Enforcement",
+          window: "Always blocked for security",
           phishing: true
         };
       }
@@ -1449,18 +1604,18 @@
         return {
           name: formatAppName(d),
           urlDisplay: d ? `https://www.${d}/` : "-",
-          category: "Gaming & Digital Distribution (Rule #108)",
+          category: "Gaming & Chat (Rule #108)",
           ruleId: "#108",
-          window: "Evening Study Hours (19:00 - 23:00 WIB)",
+          window: "Study hours (19:00-23:00 WIB)",
           phishing: false
         };
       }
       return {
         name: formatAppName(d),
         urlDisplay: d ? `https://www.${d}/` : "-",
-        category: "Dynamic NextDNS Content Policy (Rule #201)",
+        category: "Dorm Wi-Fi Content Filter (Rule #201)",
         ruleId: "#201",
-        window: "Evening Study Hours (19:00 - 23:00 WIB)",
+        window: "Study hours (19:00-23:00 WIB)",
         phishing: false
       };
     }
@@ -1480,33 +1635,134 @@
       }
     }
 
+    function syncUnblockPageState(state, opts = {}) {
+      lastTicketVisualState = state;
+      lastTicketVisualOpts = opts;
+      const appName = opts.appName || activeTicketAppName || formatAppName(opts.domain || activeTicketDomain || "") || "Site";
+      const cleaned = opts.domain || activeTicketDomain || "";
+      const code = opts.ticketCode || activeTicketCode || "";
+      const formatted = opts.formatted || "";
+
+      const vBanner = document.getElementById("unblockVerdictBanner");
+      const vTitle = document.getElementById("unblockVerdictTitle");
+      const vCopy = document.getElementById("unblockVerdictCopy");
+      const vBadge = document.getElementById("unblockVerdictBadge");
+      const h1 = document.getElementById("pageHeading");
+      const lead = document.getElementById("leadText");
+      const boxTitle = document.getElementById("ticketBoxTitle");
+      const boxDesc = document.getElementById("ticketDesc");
+
+      if (state === "pending") {
+        if (currentPortalTab === "content") {
+          document.title = `Request sent - ${appName} | StudyShield`;
+          h1.textContent = `Request sent for ${appName}`;
+          lead.innerHTML = `Waiting for Dorm IT to approve temporary access to <strong>${escapeHtml(appName)}</strong> (<span class="mono">${escapeHtml(cleaned)}</span>).`;
+        }
+        boxTitle.textContent = `Request for ${appName}`;
+        boxDesc.textContent = "Usually reviewed within minutes. You can close this page; your request stays saved for your Student ID.";
+        vBanner.setAttribute("data-tone", "warning");
+        vTitle.textContent = "Waiting for Dorm IT approval";
+        vCopy.textContent = `Ticket ${code} is in the queue. This page updates automatically.`;
+        vBadge.className = "status-pill status-pill--pending";
+        vBadge.textContent = "PENDING";
+      } else if (state === "activating") {
+        if (currentPortalTab === "content") {
+          document.title = `Unlocking ${appName} | StudyShield`;
+          h1.textContent = `Unlocking ${appName}...`;
+          lead.textContent = "Approved. Opening access on dorm Wi-Fi now (about 1 second).";
+        }
+        boxTitle.textContent = `Unlocking ${appName}`;
+        boxDesc.textContent = `Updating dorm Wi-Fi access for ${cleaned}.`;
+        vBanner.setAttribute("data-tone", "success");
+        vTitle.textContent = "Approved · Opening access";
+        vCopy.textContent = `Finishing Wi-Fi update${formatted ? ` (${formatted} remaining)` : ""}.`;
+        vBadge.className = "status-pill status-pill--activating";
+        vBadge.textContent = "OPENING";
+      } else if (state === "active") {
+        if (currentPortalTab === "content") {
+          document.title = `${appName} unlocked${formatted ? ` (${formatted})` : ""} | StudyShield`;
+          h1.textContent = `${appName} is unlocked`;
+          lead.innerHTML = `Temporary access to <strong>${escapeHtml(appName)}</strong> (<span class="mono">${escapeHtml(cleaned)}</span>) is active${formatted ? ` (${formatted} left)` : ""}.`;
+        }
+        boxTitle.textContent = `Active pass for ${appName}`;
+        boxDesc.textContent = `Open ${appName} now. Dorm Wi-Fi blocks it again when the timer ends.`;
+        vBanner.setAttribute("data-tone", "success");
+        vTitle.textContent = `Access active${formatted ? ` (${formatted} left)` : ""}`;
+        vCopy.textContent = `${cleaned} is unlocked on dorm Wi-Fi. Click Open ${appName} Now below.`;
+        vBadge.className = "status-pill status-pill--active";
+        vBadge.textContent = "UNLOCKED";
+      } else if (state === "rejected") {
+        if (currentPortalTab === "content") {
+          document.title = `Request not approved - ${appName} | StudyShield`;
+          h1.textContent = "Request not approved";
+          lead.innerHTML = `Dorm IT did not approve temporary access to <strong>${escapeHtml(appName)}</strong> (<span class="mono">${escapeHtml(cleaned)}</span>).`;
+        }
+        boxTitle.textContent = "Request not approved";
+        boxDesc.textContent = "You can send a new request with more detail about your class or assignment.";
+        vBanner.setAttribute("data-tone", "danger");
+        vTitle.textContent = "Not approved by Dorm IT";
+        vCopy.textContent = "Click Request Another Site below if you want to resubmit with more detail.";
+        vBadge.className = "status-pill status-pill--rejected";
+        vBadge.textContent = "DECLINED";
+      } else if (state === "expired") {
+        if (currentPortalTab === "content") {
+          document.title = `Pass expired - ${appName} | StudyShield`;
+          h1.textContent = `Pass for ${appName} expired`;
+          lead.innerHTML = `Your timed access to <strong>${escapeHtml(appName)}</strong> ended and dorm Wi-Fi blocked it again.`;
+        }
+        boxTitle.textContent = "Temporary pass ended";
+        boxDesc.textContent = "Need more time for class? Send a new request below.";
+        vBanner.setAttribute("data-tone", "danger");
+        vTitle.textContent = "Access expired";
+        vCopy.textContent = `Your timed pass for ${cleaned} has ended.`;
+        vBadge.className = "status-pill status-pill--rejected";
+        vBadge.textContent = "EXPIRED";
+      } else if (state === "revoked") {
+        if (currentPortalTab === "content") {
+          document.title = `Pass revoked - ${appName} | StudyShield`;
+          h1.textContent = `Pass for ${appName} revoked`;
+          lead.innerHTML = `Dorm IT ended your temporary pass for <strong>${escapeHtml(appName)}</strong>.`;
+        }
+        boxTitle.textContent = "Pass revoked by Dorm IT";
+        boxDesc.textContent = "If you still need this site for class, send a new request or contact Dorm IT.";
+        vBanner.setAttribute("data-tone", "danger");
+        vTitle.textContent = "Pass revoked";
+        vCopy.textContent = `Dorm IT closed temporary access to ${cleaned}.`;
+        vBadge.className = "status-pill status-pill--rejected";
+        vBadge.textContent = "REVOKED";
+      }
+    }
+
     function renderTargetContext(rawDomain, customFullUrl = null) {
       const cleaned = cleanDomain(rawDomain);
+      currentTargetDomain = cleaned;
+      currentTargetFullUrl = customFullUrl;
+
+      if (activeTicketCode) {
+        return;
+      }
+
       const vBanner = document.getElementById("unblockVerdictBanner");
       const vTitle = document.getElementById("unblockVerdictTitle");
       const vCopy = document.getElementById("unblockVerdictCopy");
       const vBadge = document.getElementById("unblockVerdictBadge");
 
       if (!cleaned) {
-        document.title = "StudyShield NAC - Dormitory Network Portal";
-        document.getElementById("pageHeading").textContent = "Dormitory Network Access Pass";
-        document.getElementById("leadText").textContent =
-          "President University Dormitory NAC pass and live policy gateway for student exceptions, MAC admission, and QoS telemetry.";
-        document.getElementById("diagApp").textContent = "Awaiting target host...";
-        document.getElementById("diagUrl").textContent = "-";
-        document.getElementById("diagCategory").textContent = "Dormitory Content & Threat Policy";
-        document.getElementById("diagWindow").textContent = "Evening Study Hours (19:00 - 23:00 WIB)";
-        document.getElementById("ticketBoxTitle").textContent = "Submit Academic Exception Ticket";
+        currentTargetCategory = "Dorm Wi-Fi content filter";
+        if (currentPortalTab === "content") {
+          document.title = "StudyShield - Dorm Wi-Fi Portal";
+          document.getElementById("pageHeading").textContent = "Dorm Wi-Fi Portal";
+          document.getElementById("leadText").textContent =
+            "Request temporary site access, register your device, or check your daily speed and data.";
+        }
+        document.getElementById("ticketBoxTitle").textContent = "Request temporary access";
         document.getElementById("ticketDesc").textContent =
-          "If a restricted destination is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.";
+          "Need a blocked site for coursework or research? Send a quick request to Dorm IT.";
         vBanner.setAttribute("data-tone", "warning");
-        vTitle.textContent = "Dormitory Content & Threat Policy Active";
-        vCopy.textContent = "Enter a blocked domain below or open via a redirected link to request temporary academic access.";
+        vTitle.textContent = "Dorm Wi-Fi filter active";
+        vCopy.textContent = "Enter a blocked website below to request temporary access for class.";
         vBadge.className = "status-pill status-pill--pending";
-        vBadge.textContent = "POLICY";
-        lastSummaryDomain = "";
-        lastSummaryCategory = "Dormitory Content & Threat Policy";
-        updateDiagSummaryStrip();
+        vBadge.textContent = "FILTER";
         updateLockState(false);
         updateDormPassPolicyView("", null);
         return;
@@ -1514,39 +1770,43 @@
 
       const info = inferPolicy(cleaned);
       const appName = info.name;
-      const displayUrl = resolveCanonicalUrl(cleaned, customFullUrl);
       const shortCategory = info.category.replace(/\s*\(Rule #\d+\)/, "");
+      currentTargetCategory = info.category;
 
-      document.title = `HTTP 403 - ${appName} Restricted`;
-      document.getElementById("pageHeading").textContent = `Access to ${appName} Restricted`;
-      document.getElementById("leadText").innerHTML =
-        `Outbound connection to <strong>${escapeHtml(appName)}</strong> (<span class="mono">${escapeHtml(cleaned)}</span>) is blocked under Student Dormitory Bandwidth &amp; Security Policy.`;
+      if (currentPortalTab === "content") {
+        if (info.phishing) {
+          document.title = `${appName} blocked for security - StudyShield`;
+          document.getElementById("pageHeading").textContent = `${appName} is blocked for security`;
+          document.getElementById("leadText").innerHTML =
+            `<span class="mono">${escapeHtml(cleaned)}</span> is flagged as a phishing or malware site and cannot be unblocked.`;
+        } else {
+          document.title = `${appName} is blocked - StudyShield`;
+          document.getElementById("pageHeading").textContent = `${appName} is blocked on dorm Wi-Fi`;
+          document.getElementById("leadText").innerHTML =
+            `Need <strong>${escapeHtml(appName)}</strong> (<span class="mono">${escapeHtml(cleaned)}</span>) for class? Request temporary access below.`;
+        }
+      }
 
-      document.getElementById("diagApp").textContent = `${appName} (${shortCategory})`;
-      document.getElementById("diagUrl").textContent = displayUrl;
-      document.getElementById("diagCategory").textContent = info.category;
-      document.getElementById("diagWindow").textContent = info.window;
-      document.getElementById("ticketBoxTitle").textContent = `Submit Academic Exception Ticket for ${appName}`;
+      document.getElementById("ticketBoxTitle").textContent = `Request access to ${appName}`;
       document.getElementById("ticketDesc").innerHTML =
-        `If access to <strong>${escapeHtml(appName)}</strong> is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.`;
+        `Need <strong>${escapeHtml(appName)}</strong> for coursework or research? Send a quick request to Dorm IT.`;
 
       if (info.phishing) {
         vBanner.setAttribute("data-tone", "danger");
-        vTitle.textContent = "Rule #001 Permanent Lock: Phishing & Malware Threat Feed";
-        vCopy.textContent = `${cleaned} is permanently restricted and cannot be whitelisted via student exception.`;
+        vTitle.textContent = "Blocked for security (Rule #001)";
+        vCopy.textContent = `${cleaned} is flagged for phishing or malware and cannot be unblocked.`;
         vBadge.className = "status-pill status-pill--blocked";
         vBadge.textContent = "LOCKED";
       } else {
         vBanner.setAttribute("data-tone", "warning");
-        vTitle.textContent = `${info.ruleId || "Rule #201"} Enforced: ${shortCategory}`;
-        vCopy.textContent = `${cleaned} is restricted during Study Hours (19:00 to 23:00 WIB). Submit an academic justification below.`;
-        vBadge.className = "status-pill status-pill--pending";
+        vTitle.textContent = `Blocked: ${shortCategory}`;
+        vCopy.textContent = isStudyHoursNow()
+          ? `${cleaned} is blocked during study hours (19:00-23:00 WIB). Request temporary access below.`
+          : `${cleaned} is currently blocked by dorm Wi-Fi policy. Request temporary access below.`;
+        vBadge.className = "status-pill status-pill--blocked";
         vBadge.textContent = "BLOCKED";
       }
 
-      lastSummaryDomain = cleaned;
-      lastSummaryCategory = info.category;
-      updateDiagSummaryStrip();
       updateLockState(info.phishing);
       updateDormPassPolicyView(cleaned, info);
     }
@@ -1584,22 +1844,27 @@
       const launchBtn = document.getElementById("launchUnlockedBtn");
       const hintEl = document.getElementById("receiptSyncHint");
       const domLabel = activeTicketDomain || cleanDomain(document.getElementById("domainInput").value) || "domain";
+      const appName = activeTicketAppName || formatAppName(domLabel);
 
       if (!activeExpiresAtMs) {
         badge.className = "status-pill status-pill--active";
-        badge.textContent = "ACCESS GRANTED - ACTIVE";
-        updateDormPassForTicketState("active", "ACTIVE PASS", domLabel, `Timed exception active (${activeTicketCode || "OPEN"})`, "Pass Admitted", "OPEN", "ACTIVE", 1);
+        badge.textContent = "ACCESS GRANTED";
+        updateDormPassForTicketState("active", "UNLOCKED", domLabel, `Active pass (${activeTicketCode || "OPEN"})`, "Unlocked", "OPEN", "ACTIVE", 1, "OPEN");
+        syncUnblockPageState("active", { appName, domain: domLabel, ticketCode: activeTicketCode });
         return;
       }
 
       const rem = activeExpiresAtMs - Date.now();
       if (rem <= 0) {
+        const expCode = activeTicketCode;
         badge.className = "status-pill status-pill--rejected";
-        badge.textContent = "ACCESS EXPIRED - RE-BLOCKED";
+        badge.textContent = "ACCESS EXPIRED";
         launchBtn.classList.add("hidden");
-        hintEl.textContent = "Timed exception expired. The gateway has re-enabled content blocking.";
+        hintEl.style.color = "";
+        hintEl.textContent = "Your timed pass ended and dorm Wi-Fi blocked this site again.";
         hintEl.classList.remove("hidden");
-        updateDormPassForTicketState("revoked", "EXPIRED", domLabel, "Timed exception expired and re-blocked", "Access Closed", "00:00", "EXPIRED", 0);
+        updateDormPassForTicketState("revoked", "EXPIRED", domLabel, "Temporary pass ended", "Blocked again", "00:00", "EXPIRED", 0, "EXPIRED");
+        syncUnblockPageState("expired", { appName, domain: domLabel, ticketCode: expCode });
         stopReceiptLiveSync();
         const nim = document.getElementById("nimInput").value.trim();
         if (nim) loadStudentActivePasses(nim);
@@ -1610,12 +1875,14 @@
       const ratio = activeTotalMs > 0 ? Math.max(0, Math.min(1, rem / activeTotalMs)) : 1;
       if (launchBtn.getAttribute("aria-disabled") === "true") {
         badge.className = "status-pill status-pill--activating";
-        badge.textContent = `ACTIVATING GATEWAY (${formatted} LEFT)`;
-        updateDormPassForTicketState("activating", "ACTIVATING", domLabel, `Syncing gateway DNS rule (${formatted})`, "Gateway Sync (1.2s)", "SYNC", "1.2s", 0.55);
+        badge.textContent = `OPENING (${formatted} LEFT)`;
+        updateDormPassForTicketState("activating", "OPENING", domLabel, `Opening dorm Wi-Fi access (${formatted})`, "Updating filter", "SYNC", "1.2s", 0.55, "OPENING");
+        syncUnblockPageState("activating", { appName, domain: domLabel, ticketCode: activeTicketCode, formatted });
       } else {
         badge.className = "status-pill status-pill--active";
-        badge.textContent = `ACCESS GRANTED (${formatted} LEFT)`;
-        updateDormPassForTicketState("active", "ACTIVE PASS", domLabel, `Timed exception active (${activeTicketCode})`, "Pass Admitted", formatted, "ACTIVE", ratio);
+        badge.textContent = `UNLOCKED (${formatted} LEFT)`;
+        updateDormPassForTicketState("active", "UNLOCKED", domLabel, `Temporary pass active (${activeTicketCode})`, "Unlocked", formatted, "ACTIVE", ratio, formatted);
+        syncUnblockPageState("active", { appName, domain: domLabel, ticketCode: activeTicketCode, formatted });
       }
     }
 
@@ -1628,12 +1895,14 @@
       approvalReadyTimer = null;
       activeTicketCode = null;
       activeTicketDomain = "";
+      activeTicketAppName = "";
       activeExpiresAtMs = null;
       approvalDetected = false;
       ticketPollInFlight = false;
+      ticketPollFailures = 0;
     }
 
-    function openReceiptForRow(row) {
+    function openReceiptForRow(row, focusReceipt = true) {
       const cleaned = cleanDomain(row.domain);
       const appName = formatAppName(cleaned);
       const targetUrl = resolveCanonicalUrl(cleaned);
@@ -1644,8 +1913,13 @@
       document.getElementById("recReason").textContent = row.reason || "-";
 
       document.getElementById("ticketForm").classList.add("hidden");
-      document.getElementById("receiptCard").classList.remove("hidden");
+      const receiptEl = document.getElementById("receiptCard");
+      receiptEl.classList.remove("hidden");
       startReceiptLiveSync(row.ticket_code, targetUrl, appName, row, cleaned);
+      updateMobileWalletCta();
+      if (focusReceipt) {
+        try { receiptEl.focus({ preventScroll: true }); } catch {}
+      }
     }
 
     function applyTicketSnapshotToReceipt(data, targetUrl, appName, immediateReady = false) {
@@ -1653,6 +1927,7 @@
       const launchBtn = document.getElementById("launchUnlockedBtn");
       const hintEl = document.getElementById("receiptSyncHint");
       const domLabel = activeTicketDomain || cleanDomain(targetUrl) || "domain";
+      hintEl.style.color = "";
 
       if (data.status === "approved") {
         activeExpiresAtMs = data.expires_at ? new Date(data.expires_at).getTime() : null;
@@ -1676,13 +1951,13 @@
             launchBtn.classList.remove("is-syncing");
             launchBtn.removeAttribute("aria-disabled");
             launchBtn.textContent = `Open ${appName} Now`;
-            hintEl.textContent = "Gateway synchronized. Click below to open with a fresh session.";
+            hintEl.textContent = "Ready! Open the site below before the timer ends.";
             hintEl.classList.remove("hidden");
           } else {
             launchBtn.classList.add("is-syncing");
             launchBtn.setAttribute("aria-disabled", "true");
-            launchBtn.textContent = `Activating ${appName}...`;
-            hintEl.textContent = "Approved. Waiting 1.2s for local gateway DNS flush before opening...";
+            launchBtn.textContent = `Opening ${appName}...`;
+            hintEl.textContent = "Approved! Updating dorm Wi-Fi access...";
             hintEl.classList.remove("hidden");
 
             approvalReadyTimer = setTimeout(() => {
@@ -1696,7 +1971,7 @@
               launchBtn.removeAttribute("aria-disabled");
               launchBtn.href = buildCacheBustedUrl(targetUrl);
               launchBtn.textContent = `Open ${appName} Now`;
-              hintEl.textContent = "Gateway synchronized. Click below to open with a fresh session.";
+              hintEl.textContent = "Ready! Open the site below before the timer ends.";
               renderTicketCountdown();
             }, GATEWAY_READY_DELAY_MS);
           }
@@ -1709,12 +1984,14 @@
           renderTicketCountdown();
         }
       } else if (data.status === "rejected") {
+        const rejCode = activeTicketCode;
         badge.className = "status-pill status-pill--rejected";
-        badge.textContent = "REJECTED BY NETWORK OPS";
+        badge.textContent = "NOT APPROVED";
         launchBtn.classList.add("hidden");
-        hintEl.textContent = "Request declined by Network Operations.";
+        hintEl.textContent = "Dorm IT did not approve this request. You can resubmit with more detail about your class.";
         hintEl.classList.remove("hidden");
-        updateDormPassForTicketState("revoked", "REJECTED", domLabel, "Exception ticket declined by Network Ops", "Access Closed", "DENY", "REJECTED", 0);
+        updateDormPassForTicketState("revoked", "DECLINED", domLabel, "Request not approved by Dorm IT", "Blocked", "DENY", "DECLINED", 0, "DECLINED");
+        syncUnblockPageState("rejected", { appName, domain: domLabel, ticketCode: rejCode });
         stopReceiptLiveSync();
         const nim = document.getElementById("nimInput").value.trim();
         if (nim) loadStudentActivePasses(nim);
@@ -1725,23 +2002,30 @@
       stopReceiptLiveSync();
       activeTicketCode = ticketCode;
       activeTicketDomain = cleanDom || cleanDomain(targetUrl);
+      activeTicketAppName = appName;
+
+      const backRefEl = document.getElementById("pass-back-ref");
+      if (backRefEl) backRefEl.textContent = ticketCode;
 
       const badge = document.getElementById("receiptStatusBadge");
       const launchBtn = document.getElementById("launchUnlockedBtn");
       const hintEl = document.getElementById("receiptSyncHint");
 
       badge.className = "status-pill status-pill--pending";
-      badge.textContent = "QUEUED FOR TIMED APPROVAL";
+      badge.textContent = "WAITING FOR APPROVAL";
       launchBtn.classList.add("hidden");
       launchBtn.classList.remove("is-syncing");
       launchBtn.removeAttribute("aria-disabled");
       launchBtn.dataset.baseUrl = targetUrl;
       launchBtn.href = buildCacheBustedUrl(targetUrl);
       launchBtn.textContent = `Open ${appName} Now`;
-      hintEl.textContent = "Waiting for Network Operations approval (checking every 1s)...";
+      hintEl.style.color = "";
+      hintEl.textContent = "Usually reviewed within minutes. You can close this page; your request stays saved for your Student ID.";
       hintEl.classList.remove("hidden");
 
-      updateDormPassForTicketState("pending", "PENDING REVIEW", activeTicketDomain || "domain", `Ticket ${ticketCode} awaiting admin approval`, "Awaiting Admin", "WAIT", "QUEUE", 0.28);
+      updateDormPassForTicketState("pending", "PENDING", activeTicketDomain || "site", `Ticket ${ticketCode} waiting for Dorm IT`, "Waiting for IT", "WAIT", "QUEUE", 0.28, "WAITING");
+      syncUnblockPageState("pending", { appName, domain: activeTicketDomain, ticketCode });
+      renderStudentPassesList();
 
       if (initialRow && initialRow.status === "approved") {
         applyTicketSnapshotToReceipt(initialRow, targetUrl, appName, true);
@@ -1759,16 +2043,39 @@
             .limit(1)
             .maybeSingle();
 
-          if (error || !activeTicketCode) return;
+          if (!activeTicketCode) return;
+
+          if (error) {
+            ticketPollFailures += 1;
+            if (ticketPollFailures >= 2 || !navigator.onLine) {
+              hintEl.style.color = "var(--status-amber-text)";
+              hintEl.textContent = "Connection lost. Reconnecting automatically...";
+              hintEl.classList.remove("hidden");
+              setOfflineBannerVisible(true);
+            }
+            return;
+          }
+
+          if (ticketPollFailures > 0) {
+            ticketPollFailures = 0;
+            setOfflineBannerVisible(false);
+            hintEl.style.color = "";
+            if (!approvalDetected) {
+              hintEl.textContent = "Usually reviewed within minutes. You can close this page; your request stays saved for your Student ID.";
+            }
+          }
 
           if (!data) {
-            const revokedDom = activeTicketDomain || "domain";
+            const revokedDom = activeTicketDomain || "site";
+            const revokedCode = activeTicketCode;
             badge.className = "status-pill status-pill--rejected";
-            badge.textContent = "ACCESS EXPIRED - RE-BLOCKED";
+            badge.textContent = "PASS REVOKED";
             launchBtn.classList.add("hidden");
-            hintEl.textContent = "This exception ticket has been revoked or expired.";
+            hintEl.style.color = "";
+            hintEl.textContent = "Dorm IT ended this temporary pass. Submit a new request if you still need it for class.";
             hintEl.classList.remove("hidden");
-            updateDormPassForTicketState("revoked", "REVOKED", revokedDom, "Pass revoked or expired by gateway policy", "Access Closed", "00:00", "REVOKED", 0);
+            updateDormPassForTicketState("revoked", "REVOKED", revokedDom, "Temporary pass revoked by Dorm IT", "Access closed", "00:00", "REVOKED", 0, "REVOKED");
+            syncUnblockPageState("revoked", { appName, domain: revokedDom, ticketCode: revokedCode });
             stopReceiptLiveSync();
             const nim = document.getElementById("nimInput").value.trim();
             if (nim) loadStudentActivePasses(nim);
@@ -1776,6 +2083,14 @@
           }
 
           applyTicketSnapshotToReceipt(data, targetUrl, appName, false);
+        } catch {
+          ticketPollFailures += 1;
+          if (ticketPollFailures >= 2 || !navigator.onLine) {
+            hintEl.style.color = "var(--status-amber-text)";
+            hintEl.textContent = "Connection lost. Reconnecting automatically...";
+            hintEl.classList.remove("hidden");
+            setOfflineBannerVisible(true);
+          }
         } finally {
           ticketPollInFlight = false;
         }
@@ -1797,7 +2112,7 @@
           anyJustExpired = true;
           return;
         }
-        badge.textContent = `ACTIVE (${formatRemainingShort(remMs)})`;
+        badge.textContent = `UNLOCKED (${formatRemainingShort(remMs)})`;
       });
       if (anyJustExpired) {
         renderStudentPassesList();
@@ -1807,10 +2122,13 @@
     function renderStudentPassesList() {
       const section = document.getElementById("studentPassesSection");
       const list = document.getElementById("studentPassesList");
+      const heading = document.getElementById("studentPassesTitle");
       if (!section || !list) return;
 
+      const receiptVisible = !document.getElementById("receiptCard").classList.contains("hidden");
       const now = Date.now();
       const liveRows = studentPassesCache.filter((t) => {
+        if (receiptVisible && activeTicketCode && t.ticket_code === activeTicketCode) return false;
         if (t.status === "pending") return true;
         if (t.status === "approved") {
           return !t.expires_at || new Date(t.expires_at).getTime() > now;
@@ -1823,6 +2141,12 @@
         list.innerHTML = "";
         lastStudentPassesStructSig = "";
         return;
+      }
+
+      if (heading) {
+        heading.textContent = receiptVisible
+          ? `Other active & pending requests (${liveRows.length})`
+          : `Your active & pending passes (${liveRows.length})`;
       }
 
       const structSig = JSON.stringify(
@@ -1845,8 +2169,8 @@
           const expMs = isApproved && t.expires_at ? new Date(t.expires_at).getTime() : 0;
           const remMs = expMs ? expMs - now : 0;
           const badgeHtml = isApproved
-            ? `<span class="status-pill status-pill--active" ${expMs ? `data-expires-ms="${expMs}"` : ""}>ACTIVE (${expMs ? formatRemainingShort(remMs) : "OPEN"})</span>`
-            : `<span class="status-pill status-pill--pending">PENDING REVIEW</span>`;
+            ? `<span class="status-pill status-pill--active" ${expMs ? `data-expires-ms="${expMs}"` : ""}>UNLOCKED (${expMs ? formatRemainingShort(remMs) : "OPEN"})</span>`
+            : `<span class="status-pill status-pill--pending">WAITING</span>`;
 
           return `
             <div class="pass-history-row">
@@ -1856,12 +2180,12 @@
                   ${badgeHtml}
                 </div>
                 <div class="field-hint mono" style="margin-top: 2px;">
-                  ${escapeHtml(t.ticket_code)} | ${escapeHtml(t.reason || "Academic exception")}
+                  ${escapeHtml(t.ticket_code)} · ${escapeHtml(t.reason || "Class request")}
                 </div>
               </div>
               <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
                 ${isApproved ? `<a href="${escapeHtml(targetUrl)}" data-base-url="${escapeHtml(baseTargetUrl)}" onclick="return handleLaunchClick(this)" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--success tactile-btn--sm">Open ${escapeHtml(appName)}</a>` : ""}
-                <button type="button" class="tactile-btn tactile-btn--sm" data-track-code="${escapeHtml(t.ticket_code)}">Track Receipt</button>
+                <button type="button" class="tactile-btn tactile-btn--sm" data-track-code="${escapeHtml(t.ticket_code)}">View Details</button>
               </div>
             </div>
           `;
@@ -1871,7 +2195,7 @@
 
     function trackPassByCode(code) {
       const row = studentPassesCache.find((t) => t.ticket_code === code);
-      if (row) openReceiptForRow(row);
+      if (row) openReceiptForRow(row, true);
     }
 
     async function loadStudentActivePasses(rawNim, autoOpenMatchingDomain = null) {
@@ -1899,15 +2223,16 @@
           if (t.status === "approved") return !t.expires_at || new Date(t.expires_at).getTime() > now;
           return false;
         });
-        renderStudentPassesList();
 
         if (!activeTicketCode && autoOpenMatchingDomain) {
           const targetClean = cleanDomain(autoOpenMatchingDomain);
           const match = studentPassesCache.find((t) => cleanDomain(t.domain) === targetClean);
           if (match) {
-            openReceiptForRow(match);
+            openReceiptForRow(match, false);
+            return studentPassesCache;
           }
         }
+        renderStudentPassesList();
         return studentPassesCache;
       } catch {
         return [];
@@ -1923,115 +2248,191 @@
       const nimEl = document.getElementById("nimInput");
       const domainEl = document.getElementById("domainInput");
       const reasonEl = document.getElementById("reasonInput");
-      const nim = nimEl.value.trim();
-      const rawDomain = domainEl.value.trim();
+      const nimCheck = validateNim(nimEl.value);
+      if (!nimCheck.valid) {
+        setFieldError(nimEl, "ticketFormError", nimCheck.reason);
+        return;
+      }
+      const domCheck = validateDomain(domainEl.value);
+      if (!domCheck.valid) {
+        setFieldError(domainEl, "ticketFormError", domCheck.reason);
+        return;
+      }
       const reason = reasonEl.value.trim();
-
-      const validation = validateDomain(rawDomain);
-      if (!validation.valid) {
-        domainEl.classList.add("input-invalid");
-        showFormBanner("ticketFormError", validation.reason);
-        domainEl.focus();
-        return;
-      }
-      if (!nim) {
-        nimEl.classList.add("input-invalid");
-        showFormBanner("ticketFormError", "Please enter your Student ID (NIM).");
-        nimEl.focus();
-        return;
-      }
       if (!reason) {
-        reasonEl.classList.add("input-invalid");
-        showFormBanner("ticketFormError", "Please enter your course or academic purpose (or pick a quick preset).");
-        reasonEl.focus();
+        setFieldError(reasonEl, "ticketFormError", "Tell us why you need this site for class, or pick a quick preset.");
         return;
       }
 
-      const domain = validation.domain;
+      const nim = nimCheck.nim;
+      const domain = domCheck.domain;
+      nimEl.value = nim;
       domainEl.value = domain;
-      renderTargetContext(domain, document.getElementById("diagUrl").textContent.startsWith("http") ? document.getElementById("diagUrl").textContent : null);
+      renderTargetContext(domain, currentTargetFullUrl);
       if (currentPhishing) return;
 
       syncNimInputs(nim);
       loadStudentWalletTelemetry(nim);
 
       const appName = formatAppName(domain);
-      const targetUrl = resolveCanonicalUrl(domain, document.getElementById("diagUrl").textContent.startsWith("http") ? document.getElementById("diagUrl").textContent : null);
-      const category = document.getElementById("diagCategory").textContent;
+      const targetUrl = resolveCanonicalUrl(domain, currentTargetFullUrl);
+      const category = currentTargetCategory;
+      const retrySubmit = () => document.getElementById("ticketForm").requestSubmit();
+
+      if (!supabaseClient) {
+        showFormBanner("ticketFormError", "StudyShield is temporarily unavailable. Refresh the page and try again.", retrySubmit);
+        return;
+      }
+
       const btn = document.getElementById("submitBtn");
       btn.disabled = true;
-      btn.textContent = "Checking Passes...";
+      btn.textContent = "Checking...";
 
       try {
-        if (supabaseClient) {
-          const { data: existingRows } = await supabaseClient
-            .from("unblock_requests")
-            .select("*")
-            .eq("student_id", nim)
-            .eq("domain", domain)
-            .in("status", ["pending", "approved"])
-            .order("created_at", { ascending: false })
-            .limit(3);
+        const { data: existingRows, error: existingErr } = await supabaseClient
+          .from("unblock_requests")
+          .select("*")
+          .eq("student_id", nim)
+          .eq("domain", domain)
+          .in("status", ["pending", "approved"])
+          .order("created_at", { ascending: false })
+          .limit(3);
 
-          const now = Date.now();
-          const liveExisting = Array.isArray(existingRows)
-            ? existingRows.find((r) => r.status === "pending" || !r.expires_at || new Date(r.expires_at).getTime() > now)
-            : null;
-
-          if (liveExisting) {
-            showFormBanner("ticketFormNotice", `Existing live ticket ${liveExisting.ticket_code} found for ${domain}. Restored below.`);
-            openReceiptForRow(liveExisting);
-            loadStudentActivePasses(nim);
-            return;
-          }
-
-          btn.textContent = "Submitting Ticket...";
-          const ticketCode = `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
-          const { error } = await supabaseClient.from("unblock_requests").insert([
-            { ticket_code: ticketCode, student_id: nim, domain, category, reason, status: "pending" }
-          ]);
-          if (error) {
-            showFormBanner("ticketFormError", `Could not submit ticket: ${error.message}`);
-            return;
-          }
-
-          document.getElementById("recTicketId").textContent = ticketCode;
-          document.getElementById("recNim").textContent = nim;
-          document.getElementById("recDomain").textContent = targetUrl;
-          document.getElementById("recReason").textContent = reason;
-          document.getElementById("ticketForm").classList.add("hidden");
-          document.getElementById("receiptCard").classList.remove("hidden");
-          startReceiptLiveSync(ticketCode, targetUrl, appName, null, domain);
-          showPortalToast(`Submitted ticket ${ticketCode}`);
-          loadStudentActivePasses(nim);
+        if (existingErr) {
+          showFormBanner("ticketFormError", friendlyErrorMessage(existingErr), retrySubmit);
+          return;
         }
+
+        const now = Date.now();
+        const liveExisting = Array.isArray(existingRows)
+          ? existingRows.find((r) => r.status === "pending" || !r.expires_at || new Date(r.expires_at).getTime() > now)
+          : null;
+
+        if (liveExisting) {
+          showFormBanner("ticketFormNotice", `You already have an active request (${liveExisting.ticket_code}) for ${domain}. Restored below.`);
+          openReceiptForRow(liveExisting, true);
+          loadStudentActivePasses(nim);
+          return;
+        }
+
+        btn.textContent = "Sending...";
+        const ticketCode = `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+        const { error } = await supabaseClient.from("unblock_requests").insert([
+          { ticket_code: ticketCode, student_id: nim, domain, category, reason, status: "pending" }
+        ]);
+        if (error) {
+          showFormBanner("ticketFormError", friendlyErrorMessage(error), retrySubmit);
+          return;
+        }
+
+        setOfflineBannerVisible(false);
+        document.getElementById("recTicketId").textContent = ticketCode;
+        document.getElementById("recNim").textContent = nim;
+        document.getElementById("recDomain").textContent = targetUrl;
+        document.getElementById("recReason").textContent = reason;
+        document.getElementById("ticketForm").classList.add("hidden");
+        const receiptEl = document.getElementById("receiptCard");
+        receiptEl.classList.remove("hidden");
+        startReceiptLiveSync(ticketCode, targetUrl, appName, null, domain);
+        updateMobileWalletCta();
+        try { receiptEl.focus({ preventScroll: true }); } catch {}
+        showPortalToast(`Request sent: ${ticketCode}`);
+        loadStudentActivePasses(nim);
+      } catch (err) {
+        showFormBanner("ticketFormError", friendlyErrorMessage(err), retrySubmit);
       } finally {
         btn.disabled = false;
-        btn.textContent = "Submit Exception Ticket";
+        btn.textContent = "Send Request";
       }
     }
 
     function resetTicketForm() {
       stopReceiptLiveSync();
+      lastTicketVisualState = null;
+      lastTicketVisualOpts = null;
+      const backRefEl = document.getElementById("pass-back-ref");
+      if (backRefEl) backRefEl.textContent = "None yet";
       hideFormBanner("ticketFormError");
       hideFormBanner("ticketFormNotice");
       document.getElementById("reasonInput").value = "";
-      document.getElementById("receiptSyncHint").classList.add("hidden");
+      const hintEl = document.getElementById("receiptSyncHint");
+      hintEl.style.color = "";
+      hintEl.classList.add("hidden");
       document.getElementById("receiptCard").classList.add("hidden");
       if (!currentPhishing) document.getElementById("ticketForm").classList.remove("hidden");
       const currentDom = document.getElementById("domainInput").value;
       renderTargetContext(currentDom);
+      updateMobileWalletCta();
       const nim = document.getElementById("nimInput").value.trim();
       if (nim) loadStudentActivePasses(nim);
     }
 
     // =========================================================================
-    // 7. TAB 2: MAC ADDRESS REGISTRATION & CAPTIVE DISMISSAL
+    // 7. TAB 2: REGISTER A DEVICE & CAPTIVE PORTAL FLOW
     // =========================================================================
     function normalizeMac(raw) {
       const hex = String(raw || "").replace(/[^0-9a-fA-F]/g, "").toUpperCase().slice(0, 12);
       const pairs = hex.match(/.{1,2}/g);
       return pairs ? pairs.join(":") : "";
+    }
+
+    function showDetectedMacBar(mac) {
+      const bar = document.getElementById("detectedMacBar");
+      const valEl = document.getElementById("detectedMacValue");
+      const wrap = document.getElementById("macManualWrap");
+      if (!bar || !valEl || !wrap) return;
+      valEl.textContent = mac;
+      bar.classList.remove("hidden");
+      wrap.classList.add("hidden");
+    }
+
+    function toggleManualMacInput(showManual) {
+      const bar = document.getElementById("detectedMacBar");
+      const wrap = document.getElementById("macManualWrap");
+      const input = document.getElementById("macAddressInput");
+      if (!bar || !wrap) return;
+      if (showManual) {
+        bar.classList.add("hidden");
+        wrap.classList.remove("hidden");
+        if (input) input.focus();
+      } else {
+        const clean = normalizeMac(input?.value || "");
+        if (MAC_FULL_REGEX.test(clean)) {
+          showDetectedMacBar(clean);
+        }
+      }
+    }
+
+    async function detectMacInline() {
+      const btn = document.getElementById("detectMacInlineBtn");
+      hideFormBanner("macFormError");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Checking...";
+      }
+      try {
+        const who = await fetchJsonWithTimeout("/api/whoami", 1800);
+        if (who && who.ok && who.mac) {
+          const clean = normalizeMac(who.mac);
+          if (MAC_FULL_REGEX.test(clean)) {
+            detectedLocalMac = clean;
+            const macEl = document.getElementById("macAddressInput");
+            macEl.value = clean;
+            showDetectedMacBar(clean);
+            handleMacTyping(macEl);
+            showPortalToast(`Detected MAC: ${clean}`);
+            return;
+          }
+        }
+        showFormBanner("macFormError", "Could not detect your MAC automatically. Open the guide above to copy it from your Wi-Fi settings.");
+        const howTo = document.getElementById("macHowToDetails");
+        if (howTo) howTo.open = true;
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Detect my MAC";
+        }
+      }
     }
 
     function handleMacTyping(input) {
@@ -2040,10 +2441,14 @@
       input.value = formatted;
 
       const warnBox = document.getElementById("randomMacWarning");
+      const warnText = document.getElementById("randomMacWarningText");
       if (formatted.length >= 2) {
         const secondNibble = formatted[1];
         if (["2", "6", "A", "E"].includes(secondNibble)) {
-          document.getElementById("laaOctetSample").textContent = formatted.slice(0, 2);
+          if (warnText) {
+            warnText.innerHTML =
+              `<strong>Private Wi-Fi Address is on:</strong> <span class="mono">${escapeHtml(formatted)}</span> is a temporary address that changes when you reconnect. Turn off <em>Private Wi-Fi Address</em> (or <em>Randomized MAC</em>) in your Wi-Fi settings for StudyShield, then disconnect and reconnect to Wi-Fi so this page reopens with your real address.`;
+          }
           warnBox.classList.remove("hidden");
         } else {
           warnBox.classList.add("hidden");
@@ -2051,12 +2456,51 @@
       } else {
         warnBox.classList.add("hidden");
       }
+
+      renderWalletPasses();
+      updateMacLimitBanner();
+    }
+
+    function updateMacLimitBanner() {
+      const notice = document.getElementById("macLimitNotice");
+      const noticeText = document.getElementById("macLimitNoticeText");
+      const submitBtn = document.getElementById("macSubmitBtn");
+      const receiptEl = document.getElementById("macReceiptCard");
+      if (!notice || !noticeText || !submitBtn) return;
+
+      const receiptVisible = receiptEl && !receiptEl.classList.contains("hidden");
+      if (receiptVisible || studentDevicesCache.length < 2) {
+        notice.classList.add("hidden");
+        if (!submitBtn.dataset.submitting) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "Register Device";
+        }
+        return;
+      }
+
+      const curMac = normalizeMac(document.getElementById("macAddressInput")?.value || "");
+      const alreadyMine = curMac ? studentDevicesCache.find((d) => normalizeMac(d.mac_address) === curMac) : null;
+      const summary = studentDevicesCache
+        .map((d) => `${d.device_name} (${d.mac_address})`)
+        .join(", ");
+
+      if (alreadyMine) {
+        noticeText.innerHTML =
+          `<strong>Already registered (${escapeHtml(alreadyMine.status)}):</strong> Your 2 device slots are full (${escapeHtml(summary)}). Ask Dorm IT to remove an old device if you need to add a new one.`;
+      } else {
+        noticeText.innerHTML =
+          `<strong>Device limit reached (2/2):</strong> Already registered: ${escapeHtml(summary)}. Ask Dorm IT to remove an old device before adding another.`;
+      }
+      notice.classList.remove("hidden");
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Device Limit Reached (2/2)";
     }
 
     let macPollTimer = null;
-    let captiveRedirectTimer = null;
+    let captiveCountdownTimer = null;
     let activePendingMac = null;
     let macPollInFlight = false;
+    let macPollFailures = 0;
 
     function getOsCaptiveProbeUrl() {
       const ua = navigator.userAgent || "";
@@ -2066,53 +2510,100 @@
     }
 
     function triggerCaptiveDismissal() {
+      if (!isCaptiveMode) return;
       const probeUrl = getOsCaptiveProbeUrl();
       const finishBtn = document.getElementById("finishCaptiveBtn");
+      const hintEl = document.getElementById("macReceiptHint");
       if (finishBtn) {
         finishBtn.href = probeUrl;
         finishBtn.classList.remove("hidden");
       }
-      if (new URLSearchParams(window.location.search).get("captive") === "1") {
-        if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
-        captiveRedirectTimer = setTimeout(() => {
-          window.location.href = probeUrl;
-        }, 3500);
+      if (captiveCountdownTimer) clearInterval(captiveCountdownTimer);
+      let secs = 3;
+      if (hintEl) {
+        hintEl.style.color = "";
+        hintEl.textContent = `Approved! Finishing Wi-Fi sign-in in ${secs}s...`;
       }
+      captiveCountdownTimer = setInterval(() => {
+        secs -= 1;
+        if (secs > 0) {
+          if (hintEl) hintEl.textContent = `Approved! Finishing Wi-Fi sign-in in ${secs}s...`;
+          return;
+        }
+        clearInterval(captiveCountdownTimer);
+        captiveCountdownTimer = null;
+        window.location.href = probeUrl;
+      }, 1000);
     }
 
     function stopMacPoll() {
       if (macPollTimer) clearInterval(macPollTimer);
       macPollTimer = null;
       macPollInFlight = false;
-      if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
-      captiveRedirectTimer = null;
+      macPollFailures = 0;
+      if (captiveCountdownTimer) clearInterval(captiveCountdownTimer);
+      captiveCountdownTimer = null;
     }
 
     function startMacPoll(mac) {
       stopMacPoll();
       activePendingMac = mac;
       const badge = document.getElementById("macReceiptBadge");
+      const hintEl = document.getElementById("macReceiptHint");
+      const finishBtn = document.getElementById("finishCaptiveBtn");
+
       const pollOnce = async () => {
         if (!supabaseClient || macPollInFlight || !activePendingMac) return;
         macPollInFlight = true;
         try {
           const { data: rows, error } = await supabaseClient.rpc("device_status", { p_mac: mac });
-          if (error) return;
+          if (error) {
+            macPollFailures += 1;
+            if (macPollFailures >= 2 || !navigator.onLine) {
+              if (hintEl) {
+                hintEl.style.color = "var(--status-amber-text)";
+                hintEl.textContent = "Connection lost. Reconnecting automatically...";
+              }
+              setOfflineBannerVisible(true);
+            }
+            return;
+          }
+          if (macPollFailures > 0) {
+            macPollFailures = 0;
+            setOfflineBannerVisible(false);
+            if (hintEl) {
+              hintEl.style.color = "";
+              hintEl.textContent = "Waiting for Dorm IT approval. This page updates automatically.";
+            }
+          }
           const data = rows && rows[0];
           if (data) {
             document.getElementById("macRecSpeed").textContent = `${data.speed_limit_mbps} Mbps`;
             document.getElementById("macRecQuota").textContent = `${data.quota_mb} MB`;
             if (data.status === "approved") {
               badge.className = "status-pill status-pill--active";
-              badge.textContent = "APPROVED - FINISHING WI-FI SIGN-IN...";
+              badge.textContent = "APPROVED";
               activePendingMac = null;
               stopMacPoll();
-              triggerCaptiveDismissal();
+              if (isCaptiveMode) {
+                triggerCaptiveDismissal();
+              } else {
+                if (finishBtn) finishBtn.classList.add("hidden");
+                if (hintEl) {
+                  hintEl.style.color = "";
+                  hintEl.textContent = `Approved! This device is now online (${data.speed_limit_mbps} Mbps, ${data.quota_mb} MB/day).`;
+                }
+              }
               const nim = document.getElementById("macNimInput").value.trim();
               if (nim) loadStudentWalletTelemetry(nim);
             } else if (data.status === "blocked") {
               badge.className = "status-pill status-pill--rejected";
-              badge.textContent = "BLOCKED BY NETWORK OPS";
+              badge.textContent = "BLOCKED";
+              if (finishBtn) finishBtn.classList.add("hidden");
+              if (hintEl) {
+                hintEl.style.color = "";
+                hintEl.textContent = "Dorm IT blocked this device. Contact Dorm IT if you need help.";
+              }
               activePendingMac = null;
               stopMacPoll();
               const nim = document.getElementById("macNimInput").value.trim();
@@ -2120,6 +2611,14 @@
             }
           }
         } catch {
+          macPollFailures += 1;
+          if (macPollFailures >= 2 || !navigator.onLine) {
+            if (hintEl) {
+              hintEl.style.color = "var(--status-amber-text)";
+              hintEl.textContent = "Connection lost. Reconnecting automatically...";
+            }
+            setOfflineBannerVisible(true);
+          }
         } finally {
           macPollInFlight = false;
         }
@@ -2134,90 +2633,109 @@
       const nimEl = document.getElementById("macNimInput");
       const devEl = document.getElementById("deviceNameInput");
       const macEl = document.getElementById("macAddressInput");
-      const nim = nimEl.value.trim();
+      const nimCheck = validateNim(nimEl.value);
+      if (!nimCheck.valid) {
+        setFieldError(nimEl, "macFormError", nimCheck.reason);
+        return;
+      }
       const deviceName = devEl.value.trim();
+      if (!deviceName) {
+        setFieldError(devEl, "macFormError", "Give this device a name (e.g. MacBook Air or iPhone).");
+        return;
+      }
       const mac = normalizeMac(macEl.value.trim());
       macEl.value = mac;
-
-      if (!nim) {
-        nimEl.classList.add("input-invalid");
-        showFormBanner("macFormError", "Please enter your Student ID (NIM).");
-        nimEl.focus();
-        return;
-      }
-      if (!deviceName) {
-        devEl.classList.add("input-invalid");
-        showFormBanner("macFormError", "Please enter a device label (e.g. MacBook Air or iPhone).");
-        devEl.focus();
-        return;
-      }
-      if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) {
-        macEl.classList.add("input-invalid");
-        showFormBanner("macFormError", "MAC address must contain 12 hexadecimal digits (format: AA:BB:CC:DD:EE:FF).");
-        macEl.focus();
+      if (!MAC_FULL_REGEX.test(mac)) {
+        toggleManualMacInput(true);
+        setFieldError(macEl, "macFormError", "Enter a 12-character MAC address like A4:83:E7:2B:91:04.");
         return;
       }
 
+      const nim = nimCheck.nim;
+      nimEl.value = nim;
       syncNimInputs(nim);
 
+      const retryReg = () => document.getElementById("macForm").requestSubmit();
+      if (!supabaseClient) {
+        showFormBanner("macFormError", "StudyShield is temporarily unavailable. Refresh the page and try again.", retryReg);
+        return;
+      }
+
       const btn = document.getElementById("macSubmitBtn");
+      btn.dataset.submitting = "true";
       btn.disabled = true;
-      btn.textContent = "Registering MAC...";
+      btn.textContent = "Registering...";
 
       try {
-        if (supabaseClient) {
-          const { data: existingDevs } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
-          if (Array.isArray(existingDevs)) {
-            if (existingDevs.some((d) => normalizeMac(d.mac_address) === mac)) {
-              showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
-              return;
-            }
-            if (existingDevs.length >= 2) {
-              showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
-              return;
-            }
+        const { data: existingDevs, error: existingErr } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
+        if (existingErr) {
+          showFormBanner("macFormError", friendlyErrorMessage(existingErr), retryReg);
+          return;
+        }
+        if (Array.isArray(existingDevs)) {
+          studentDevicesCache = existingDevs;
+          renderWalletPasses();
+          if (existingDevs.some((d) => normalizeMac(d.mac_address) === mac)) {
+            showFormBanner("macFormError", "This device is already registered. Ask Dorm IT if you need to update it.");
+            return;
           }
-
-          const { error } = await supabaseClient.from("registered_devices").insert({
-            student_id: nim,
-            device_name: deviceName,
-            mac_address: mac,
-            status: "pending",
-            speed_limit_mbps: 5,
-            quota_mb: 3072
-          });
-
-          if (error) {
-            if (error.code === "23505") {
-              showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
-            } else if (error.code === "42501") {
-              showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
-            } else {
-              showFormBanner("macFormError", `Database error: ${error.message}`);
-            }
+          if (existingDevs.length >= 2) {
+            updateMacLimitBanner();
+            showFormBanner("macFormError", "You already have 2 devices registered. Ask Dorm IT to remove an old one first.");
             return;
           }
         }
 
+        const { error } = await supabaseClient.from("registered_devices").insert({
+          student_id: nim,
+          device_name: deviceName,
+          mac_address: mac,
+          status: "pending",
+          speed_limit_mbps: 5,
+          quota_mb: 3072
+        });
+
+        if (error) {
+          if (error.code === "23505") {
+            showFormBanner("macFormError", "This device is already registered. Ask Dorm IT if you need to update it.");
+          } else if (error.code === "42501") {
+            showFormBanner("macFormError", "You already have 2 devices registered. Ask Dorm IT to remove an old one first.");
+          } else {
+            showFormBanner("macFormError", friendlyErrorMessage(error), retryReg);
+          }
+          return;
+        }
+
+        setOfflineBannerVisible(false);
         document.getElementById("macRecNim").textContent = nim;
         document.getElementById("macRecAddr").textContent = mac;
         document.getElementById("macForm").classList.add("hidden");
-        document.getElementById("macReceiptCard").classList.remove("hidden");
+        const receiptEl = document.getElementById("macReceiptCard");
+        receiptEl.classList.remove("hidden");
 
         const badge = document.getElementById("macReceiptBadge");
         badge.className = "status-pill status-pill--pending";
-        badge.textContent = "PENDING GATEWAY APPROVAL";
+        badge.textContent = "WAITING FOR APPROVAL";
+        const hintEl = document.getElementById("macReceiptHint");
+        if (hintEl) {
+          hintEl.style.color = "";
+          hintEl.textContent = "Waiting for Dorm IT approval. This page updates automatically.";
+        }
         const finishBtn = document.getElementById("finishCaptiveBtn");
         if (finishBtn) finishBtn.classList.add("hidden");
 
+        updateMobileWalletCta();
+        try { receiptEl.focus({ preventScroll: true }); } catch {}
         loadStudentWalletTelemetry(nim);
-        showPortalToast(`Registered MAC ${mac}`);
+        showPortalToast(`Device registered: ${mac}`);
         startMacPoll(mac);
       } catch (err) {
-        showFormBanner("macFormError", `Network error: ${err?.message || "Could not reach Supabase"}`);
+        showFormBanner("macFormError", friendlyErrorMessage(err), retryReg);
       } finally {
+        delete btn.dataset.submitting;
         btn.disabled = false;
-        btn.textContent = "Register Device MAC";
+        btn.textContent = "Register Device";
+        updateMacLimitBanner();
       }
     }
 
@@ -2229,13 +2747,17 @@
       if (finishBtn) finishBtn.classList.add("hidden");
       document.getElementById("deviceNameInput").value = "";
       document.getElementById("macAddressInput").value = "";
+      document.getElementById("detectedMacBar").classList.add("hidden");
+      document.getElementById("macManualWrap").classList.remove("hidden");
       document.getElementById("randomMacWarning").classList.add("hidden");
       document.getElementById("macReceiptCard").classList.add("hidden");
       document.getElementById("macForm").classList.remove("hidden");
+      updateMobileWalletCta();
+      updateMacLimitBanner();
     }
 
     // =========================================================================
-    // 8. TAB 3: BANDWIDTH & DAILY QUOTA TELEMETRY
+    // 8. TAB 3: MY SPEED & DATA
     // =========================================================================
     let quotaPollTimer = null;
     let activeQuotaNim = "";
@@ -2258,13 +2780,28 @@
       }, QUOTA_POLL_MS);
     }
 
+    function retryQuotaLookup() {
+      const nim = document.getElementById("quotaNimInput").value.trim();
+      if (nim && validateNim(nim).valid) {
+        fetchStudentDevices(nim, false);
+        startQuotaLiveSync(nim);
+      }
+    }
+
     async function lookupStudentDevices(e) {
       e.preventDefault();
-      const nim = document.getElementById("quotaNimInput").value.trim();
-      if (!nim) return;
+      hideFormBanner("quotaFormError");
+      const nimEl = document.getElementById("quotaNimInput");
+      const nimCheck = validateNim(nimEl.value);
+      if (!nimCheck.valid) {
+        setFieldError(nimEl, "quotaFormError", nimCheck.reason);
+        return;
+      }
+      const nim = nimCheck.nim;
+      nimEl.value = nim;
       syncNimInputs(nim);
       lastQuotaDataSig = "";
-      await fetchStudentDevices(nim);
+      await fetchStudentDevices(nim, false);
       startQuotaLiveSync(nim);
     }
 
@@ -2272,43 +2809,63 @@
       const container = document.getElementById("studentDevicesList");
       const countEl = document.getElementById("quotaDevicesCount");
       if (!supabaseClient) {
-        container.innerHTML = `<div class="alert-box alert-box--warning" role="alert"><span>Supabase client is not connected. Verify <code>web/config.js</code>.</span></div>`;
+        container.innerHTML = `<div class="alert-box alert-box--warning" role="alert"><span>StudyShield is temporarily unavailable. Refresh and try again.</span></div>`;
         return;
       }
 
       const seq = ++quotaRequestSeq;
       if (!silent) {
         lastQuotaDataSig = "";
-        container.innerHTML = `<div class="alert-box alert-box--info" style="margin-bottom:0;">Querying gateway telemetry for NIM ${escapeHtml(nim)}...</div>`;
+        container.innerHTML = `<div class="alert-box alert-box--info" style="margin-bottom:0;">Loading your devices...</div>`;
       }
       let data, error;
       try {
         ({ data, error } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim }));
       } catch (err) {
         if (seq !== quotaRequestSeq) return;
-        container.innerHTML = `<div class="alert-box alert-box--error" role="alert"><span>Telemetry query failed: ${escapeHtml(err?.message || "Network error")}</span></div>`;
+        if (silent && lastQuotaDataSig) {
+          const tsEl = document.getElementById("quotaSyncTimestamp");
+          if (tsEl) {
+            tsEl.style.color = "var(--status-amber-text)";
+            tsEl.textContent = "Connection lost. Retrying...";
+          }
+          setOfflineBannerVisible(true);
+          return;
+        }
+        container.innerHTML = `<div class="alert-box alert-box--error" role="alert"><span>${escapeHtml(friendlyErrorMessage(err))}</span><button type="button" class="tactile-btn tactile-btn--sm" onclick="retryQuotaLookup()">Retry</button></div>`;
         return;
       }
       if (seq !== quotaRequestSeq) return;
 
       if (error) {
-        container.innerHTML = `<div class="alert-box alert-box--error" role="alert"><span>Telemetry query failed: ${escapeHtml(error.message)}</span></div>`;
+        if (silent && lastQuotaDataSig) {
+          const tsEl = document.getElementById("quotaSyncTimestamp");
+          if (tsEl) {
+            tsEl.style.color = "var(--status-amber-text)";
+            tsEl.textContent = "Connection lost. Retrying...";
+          }
+          setOfflineBannerVisible(true);
+          return;
+        }
+        container.innerHTML = `<div class="alert-box alert-box--error" role="alert"><span>${escapeHtml(friendlyErrorMessage(error))}</span><button type="button" class="tactile-btn tactile-btn--sm" onclick="retryQuotaLookup()">Retry</button></div>`;
         return;
       }
 
+      setOfflineBannerVisible(false);
       const list = Array.isArray(data) ? data : [];
       studentDevicesCache = list;
       renderWalletPasses();
+      updateMacLimitBanner();
 
       if (countEl) {
-        countEl.textContent = `${list.length} / 2 Devices Registered`;
+        countEl.textContent = `${list.length} / 2 devices`;
       }
 
       if (!list.length) {
         lastQuotaDataSig = "";
         container.innerHTML = `
           <div class="alert-box alert-box--info" style="margin-bottom:0;">
-            <span>No registered devices found under NIM <strong>${escapeHtml(nim)}</strong>.</span>
+            <span>No devices registered for <strong>${escapeHtml(nim)}</strong> yet.</span>
             <button type="button" class="tactile-btn tactile-btn--sm" onclick="switchPortalTab('mac')">Register a Device</button>
           </div>
         `;
@@ -2322,63 +2879,88 @@
           d.used_mb, d.quota_mb, d.is_throttled, d.speed_limit_mbps, d.last_ip
         ])
       });
-      const updatedTxt = `Live telemetry | auto-refreshing every 3s | updated ${formatWibTimeOnly()}`;
+      const updatedTxt = `Updated ${formatWibTimeOnly()} · refreshes automatically`;
       if (silent && quotaSig === lastQuotaDataSig) {
         const tsEl = document.getElementById("quotaSyncTimestamp");
         if (tsEl) {
+          tsEl.style.color = "var(--ink-secondary)";
           tsEl.textContent = updatedTxt;
           return;
         }
       }
       lastQuotaDataSig = quotaSig;
 
-      const syncNote = `<div id="quotaSyncTimestamp" class="mono" style="font-size:0.78rem; color:var(--ink-secondary); margin-bottom:10px;">${updatedTxt}</div>`;
+      const syncNote = `<div id="quotaSyncTimestamp" class="field-hint" style="margin-top:0; margin-bottom:10px;">${updatedTxt}</div>`;
       container.innerHTML = syncNote + `<div class="device-list" style="margin-top:0;">` + list
         .map((d) => {
           const used = Number(d.used_mb || 0).toFixed(1);
           const quota = Number(d.quota_mb ?? 3072);
           const pct = quota > 0 ? Math.min(100, Math.round((Number(used) / quota) * 100)) : 0;
-          const throttled = Boolean(d.is_throttled) || Number(used) >= quota;
+          const throttled = d.status === "approved" && (Boolean(d.is_throttled) || Number(used) >= quota);
 
           let activeSpeed = `${d.speed_limit_mbps} Mbps`;
           let speedColor = "var(--ink-primary)";
-          if (d.status === "blocked") {
-            activeSpeed = "0 Mbps (BLOCKED)";
-            speedColor = "var(--status-red-solid)";
-          } else if (d.status === "pending") {
-            activeSpeed = "0 Mbps (PENDING APPROVAL)";
-            speedColor = "var(--status-amber-solid)";
-          } else if (throttled) {
-            activeSpeed = "0.5 Mbps (THROTTLED)";
-            speedColor = "var(--status-red-solid)";
-          }
-
           let statusClass = "status-pill status-pill--pending";
           let statusLabel = "PENDING";
-          if (d.status === "approved") { statusClass = "status-pill status-pill--active"; statusLabel = "ACTIVE"; }
-          if (d.status === "blocked") { statusClass = "status-pill status-pill--rejected"; statusLabel = "BLOCKED"; }
+          let detailNote = "";
+
+          if (d.status === "blocked") {
+            activeSpeed = "0 Mbps (Blocked)";
+            speedColor = "var(--status-red-text)";
+            statusClass = "status-pill status-pill--rejected";
+            statusLabel = "BLOCKED";
+            detailNote = "Blocked by Dorm IT. Contact Dorm IT if you need this device restored.";
+          } else if (d.status === "pending") {
+            activeSpeed = "Waiting for approval";
+            speedColor = "var(--status-amber-text)";
+            statusClass = "status-pill status-pill--pending";
+            statusLabel = "PENDING";
+            detailNote = "Waiting for Dorm IT to approve this device.";
+          } else if (throttled) {
+            activeSpeed = "0.5 Mbps (Daily limit reached)";
+            speedColor = "var(--status-amber-text)";
+            statusClass = "status-pill status-pill--pending";
+            statusLabel = "THROTTLED";
+            detailNote = "Daily data used up. Speed stays at 0.5 Mbps until 00:00 WIB.";
+          } else {
+            statusClass = "status-pill status-pill--active";
+            statusLabel = "ONLINE";
+          }
 
           return `
             <div class="device-row">
               <div class="device-row-top">
                 <div>
                   <strong>${escapeHtml(d.device_name)}</strong>
-                  <div class="field-hint mono">${escapeHtml(d.mac_address)} | ${escapeHtml(d.last_ip || "Awaiting Wi-Fi association")}</div>
+                  <div class="field-hint mono">${escapeHtml(d.mac_address)} · ${escapeHtml(d.last_ip || "Not connected")}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                   <button type="button" class="tactile-btn tactile-btn--sm" data-copy-mac="${escapeHtml(d.mac_address)}">Copy MAC</button>
                   <span class="${statusClass}">${statusLabel}</span>
                 </div>
               </div>
-              <div class="mono" style="font-size:0.84rem; font-weight:700; color:${speedColor}; margin-bottom:4px;">Gateway Speed Cap: ${activeSpeed}</div>
+              <div style="font-size:var(--fs-footnote); font-weight:700; color:${speedColor}; margin-bottom:4px; font-variant-numeric: tabular-nums;">Speed: ${activeSpeed}</div>
               <div class="quota-track">
                 <div class="quota-fill ${throttled ? "quota-fill--throttled" : ""}" style="width:${pct}%;"></div>
               </div>
-              <div class="field-hint mono">Daily Data Capacity: ${used} MB / ${quota} MB (${pct}%)</div>
+              <div class="field-hint" style="font-variant-numeric: tabular-nums;">Today's data: <strong>${used} / ${quota} MB</strong> (${pct}%)</div>
+              ${detailNote ? `<div class="field-hint" style="color:${speedColor}; font-weight:600; margin-top:4px;">${detailNote}</div>` : ""}
             </div>
           `;
         })
         .join("") + `</div>`;
+    }
+
+    function retryActiveConnection() {
+      setOfflineBannerVisible(false);
+      const nim = document.getElementById("nimInput").value.trim();
+      if (currentPortalTab === "quota" && nim) {
+        retryQuotaLookup();
+      } else if (nim && validateNim(nim).valid) {
+        loadStudentActivePasses(nim);
+        loadStudentWalletTelemetry(nim);
+      }
+      detectRealNetworkTelemetry();
     }
 
     // =========================================================================
@@ -2387,26 +2969,25 @@
     document.getElementById("flip-pass-btn").addEventListener("click", () => setPassFlipped(true));
     document.getElementById("flip-pass-front-btn").addEventListener("click", () => setPassFlipped(false));
 
-    document.getElementById("pass-copy-mac-btn").addEventListener("click", () => {
-      copyToClipboard(document.getElementById("pass-mac-value").textContent, "MAC Address");
-    });
     document.getElementById("nac-copy-mac-btn").addEventListener("click", () => {
-      copyToClipboard(document.getElementById("nac-pass-mac").textContent, "MAC Address");
+      const mac = normalizeMac(document.getElementById("nac-pass-mac").textContent);
+      if (MAC_FULL_REGEX.test(mac)) {
+        copyToClipboard(mac, "MAC Address");
+      }
     });
 
     const CARD_TAB_KEYS = [
-      { el: passCard, tab: "content", msg: "Opened Content Unblock" },
-      { el: macPassCard, tab: "mac", msg: "Opened Device MAC Registration" },
-      { el: quotaPassCard, tab: "quota", msg: "Opened Speed & Quota Telemetry" }
+      { el: passCard, tab: "content" },
+      { el: macPassCard, tab: "mac" },
+      { el: quotaPassCard, tab: "quota" }
     ];
-    CARD_TAB_KEYS.forEach(({ el, tab, msg }) => {
+    CARD_TAB_KEYS.forEach(({ el, tab }) => {
       if (!el) return;
       const activate = () => {
         if (el === passCard && passFlipped) return;
         if (currentPortalTab !== tab) {
           switchPortalTab(tab);
-          showPortalToast(msg);
-        } else if (window.innerWidth <= 979) {
+        } else if (window.innerWidth <= 979 && document.body.getAttribute("data-intent") !== "true") {
           scrollToActivePortalAction();
         }
       };
@@ -2437,6 +3018,9 @@
       }
     });
 
+    window.addEventListener("offline", () => setOfflineBannerVisible(true));
+    window.addEventListener("online", () => retryActiveConnection());
+
     window.addEventListener("resize", () => requestAnimationFrame(positionPortalTabThumb));
     if (typeof window.ResizeObserver === "function" && document.getElementById("portal-tabs")) {
       new window.ResizeObserver(() => requestAnimationFrame(positionPortalTabThumb)).observe(document.getElementById("portal-tabs"));
@@ -2445,15 +3029,12 @@
     updateThemeButtonLabel();
     updateStudyWindowPill();
     detectRealNetworkTelemetry();
-    const initialIncRef = generateIncidentRef();
-    document.getElementById("diagRef").textContent = initialIncRef;
-    document.getElementById("pass-back-ref").textContent = initialIncRef;
-    document.getElementById("diagTimestamp").textContent = formatWibTimestamp();
-    document.getElementById("pass-back-clock").textContent = formatWibTimeOnly();
+    const backClockEl = document.getElementById("pass-back-clock");
+    if (backClockEl) backClockEl.textContent = formatWibTimeOnly();
 
     setInterval(() => {
-      document.getElementById("diagTimestamp").textContent = formatWibTimestamp();
-      document.getElementById("pass-back-clock").textContent = formatWibTimeOnly();
+      const clk = document.getElementById("pass-back-clock");
+      if (clk) clk.textContent = formatWibTimeOnly();
       updateStudyWindowPill();
       if (studentPassesCache.length) {
         updateStudentPassesCountdowns();
@@ -2469,6 +3050,29 @@
 
     const params = new URLSearchParams(window.location.search);
     const queryDomain = params.get("domain") || params.get("url");
+    const queryTab = (params.get("tab") || "").toLowerCase().trim();
+    const queryMac = params.get("mac");
+    const queryNim = (params.get("nim") || "").trim();
+    isCaptiveMode = params.get("captive") === "1";
+
+    if (queryDomain || queryTab || isCaptiveMode) {
+      document.body.setAttribute("data-intent", "true");
+    }
+    if (isCaptiveMode) {
+      document.body.setAttribute("data-captive", "true");
+    }
+
+    if (queryMac) {
+      const cleanQueryMac = normalizeMac(queryMac);
+      const macInputEl = document.getElementById("macAddressInput");
+      macInputEl.value = cleanQueryMac;
+      if (MAC_FULL_REGEX.test(cleanQueryMac)) {
+        detectedLocalMac = cleanQueryMac;
+        showDetectedMacBar(cleanQueryMac);
+      }
+      handleMacTyping(macInputEl);
+    }
+
     if (queryDomain) {
       const cleaned = cleanDomain(queryDomain);
       const fullUrl = /^https?:\/\//i.test(queryDomain.trim()) ? queryDomain.trim() : null;
@@ -2478,38 +3082,38 @@
       renderTargetContext("");
     }
 
-    try {
-      const savedNim = localStorage.getItem("studyshield_last_nim");
-      if (savedNim) {
-        syncNimInputs(savedNim);
-        loadStudentActivePasses(savedNim, queryDomain || null);
-        loadStudentWalletTelemetry(savedNim);
-      }
-    } catch {}
-
-    const queryMac = params.get("mac");
-    if (queryMac) {
-      const macInputEl = document.getElementById("macAddressInput");
-      macInputEl.value = queryMac;
-      handleMacTyping(macInputEl);
+    let initialNim = "";
+    if (queryNim) {
+      initialNim = queryNim;
+    } else {
+      try { initialNim = localStorage.getItem("studyshield_last_nim") || ""; } catch {}
+    }
+    if (initialNim) {
+      syncNimInputs(initialNim);
+      loadStudentActivePasses(initialNim, queryDomain || null);
+      loadStudentWalletTelemetry(initialNim);
+    } else {
+      renderWalletPasses();
     }
 
-    if (params.get("captive") === "1") {
+    if (isCaptiveMode) {
       document.getElementById("captiveNotice").classList.remove("hidden");
+      const macDesc = document.getElementById("macBoxDesc");
+      if (macDesc) macDesc.classList.add("hidden");
       if (queryMac && supabaseClient) {
         const cleanQueryMac = normalizeMac(queryMac);
         supabaseClient.rpc("device_status", { p_mac: cleanQueryMac }).then(({ data: rows }) => {
           const row = rows && rows[0];
           if (row && row.status === "approved") {
             document.getElementById("captiveNotice").innerHTML =
-              `<span><strong>Device Already Approved (${escapeHtml(cleanQueryMac)}):</strong> completing Wi-Fi sign-in automatically...</span>`;
+              `<span><strong>This device (${escapeHtml(cleanQueryMac)}) is already approved.</strong> Finishing Wi-Fi sign-in...</span>`;
             document.getElementById("macRecNim").textContent = document.getElementById("macNimInput").value.trim() || "Verified Student";
             document.getElementById("macRecAddr").textContent = cleanQueryMac;
             document.getElementById("macRecSpeed").textContent = `${row.speed_limit_mbps} Mbps`;
             document.getElementById("macRecQuota").textContent = `${row.quota_mb} MB`;
             const badge = document.getElementById("macReceiptBadge");
             badge.className = "status-pill status-pill--active";
-            badge.textContent = "APPROVED - FINISHING WI-FI SIGN-IN...";
+            badge.textContent = "APPROVED";
             document.getElementById("macForm").classList.add("hidden");
             document.getElementById("macReceiptCard").classList.remove("hidden");
             triggerCaptiveDismissal();
@@ -2518,8 +3122,7 @@
       }
     }
 
-    const queryTab = (params.get("tab") || "").toLowerCase().trim();
-    if (queryTab === "mac" || queryTab === "register") {
+    if (queryTab === "mac" || queryTab === "register" || (isCaptiveMode && !queryTab)) {
       switchPortalTab("mac");
     } else if (queryTab === "quota") {
       switchPortalTab("quota");
@@ -2531,14 +3134,51 @@
       document.fonts.ready.then(() => requestAnimationFrame(positionPortalTabThumb));
     }
 
+    (function initPortalTabsKeyboard() {
+      const tablist = document.getElementById("portal-tabs");
+      if (!tablist) return;
+      const order = ["content", "mac", "quota"];
+      const ids = { content: "tabBtnContent", mac: "tabBtnMac", quota: "tabBtnQuota" };
+      tablist.addEventListener("keydown", (e) => {
+        const curIdx = order.findIndex((k) => document.getElementById(ids[k]) === document.activeElement);
+        if (curIdx === -1) return;
+        let nextIdx = curIdx;
+        if (e.key === "ArrowRight") nextIdx = (curIdx + 1) % order.length;
+        else if (e.key === "ArrowLeft") nextIdx = (curIdx - 1 + order.length) % order.length;
+        else if (e.key === "Home") nextIdx = 0;
+        else if (e.key === "End") nextIdx = order.length - 1;
+        else return;
+        e.preventDefault();
+        const nextKey = order[nextIdx];
+        switchPortalTab(nextKey);
+        const nextBtn = document.getElementById(ids[nextKey]);
+        if (nextBtn) nextBtn.focus();
+      });
+    })();
+
     (function initModularHeader() {
       const hdr = document.getElementById("siteHeader");
-      if (!hdr) return;
+      const surface = hdr ? hdr.querySelector(".header-surface") : null;
+      if (!hdr || !surface) return;
       const ENTER_Y = 48;
       const EXIT_Y = 16;
       let isCompact = false;
       let rafPending = false;
       let restoreTimer = null;
+
+      function measureHeaderWidths() {
+        const wasScrolled = hdr.getAttribute("data-scrolled") === "true";
+        if (wasScrolled) hdr.removeAttribute("data-scrolled");
+        const fullW = Math.round(hdr.getBoundingClientRect().width || window.innerWidth);
+        hdr.style.setProperty("--header-full-w", fullW + "px");
+        hdr.setAttribute("data-measuring", "true");
+        const capsuleW = Math.ceil(surface.getBoundingClientRect().width) + 2;
+        hdr.removeAttribute("data-measuring");
+        if (capsuleW > 180) {
+          hdr.style.setProperty("--capsule-w", capsuleW + "px");
+        }
+        if (wasScrolled) hdr.setAttribute("data-scrolled", "true");
+      }
 
       function applyScrollState() {
         rafPending = false;
@@ -2579,8 +3219,15 @@
           hdr.removeAttribute("data-header-restore");
           hdr.style.height = "";
         }
+        measureHeaderWidths();
         scheduleScrollUpdate();
       }, { passive: true });
+      measureHeaderWidths();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => {
+          if (!isCompact) measureHeaderWidths();
+        });
+      }
       applyScrollState();
     })();
   </script>
