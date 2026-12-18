@@ -299,23 +299,20 @@
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Real Local Gateway Helper & Root CA Card -->
-        <div class="gateway-utility-strip">
-          <div class="gateway-utility-head">
-            <p class="gateway-utility-label">Local Gateway &amp; Campus CA</p>
-            <span class="gateway-utility-endpoint" id="gatewayStripEndpoint">http://192.168.2.1:8787</span>
-          </div>
-          <div class="gateway-utility-actions">
-            <a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--sm">Detect MAC Helper</a>
-            <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--primary tactile-btn--sm">Install Campus Root CA (/ca.crt)</a>
+          <div class="wallet-mobile-cta-wrap">
+            <button type="button" id="walletMobileActionBtn" class="tactile-btn tactile-btn--primary wallet-mobile-cta" onclick="scrollToActivePortalAction()">
+              <span id="walletMobileActionLabel">Open Unblock Form</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 5v14M6 13l6 6 6-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
           </div>
         </div>
       </aside>
 
       <!-- RIGHT COLUMN: ELEVATED 3-TAB STUDENT ACTION SHEET -->
-      <section class="action-sheet" aria-label="Student Portal Actions">
+      <section class="action-sheet" id="portalActionSheet" aria-label="Student Portal Actions">
         <div class="portal-tabs" id="portal-tabs" role="tablist" aria-label="StudyShield Portal Sections" data-thumb-active="false">
           <div class="portal-tab-thumb" id="portal-tab-thumb" aria-hidden="true"></div>
           <button type="button" id="tabBtnContent" class="portal-tab" role="tab" aria-selected="true" aria-controls="panelContent" onclick="switchPortalTab('content')">1. Content Unblock</button>
@@ -542,6 +539,18 @@
           </div>
         </div>
       </section>
+
+      <!-- Local Gateway Helper & Root CA Card (desktop bottom-left; mobile below form) -->
+      <div class="gateway-utility-strip">
+        <div class="gateway-utility-head">
+          <p class="gateway-utility-label">Local Gateway &amp; Campus CA</p>
+          <span class="gateway-utility-endpoint" id="gatewayStripEndpoint">http://192.168.2.1:8787</span>
+        </div>
+        <div class="gateway-utility-actions">
+          <a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--sm">Detect MAC Helper</a>
+          <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="tactile-btn tactile-btn--primary tactile-btn--sm">Install Campus Root CA (/ca.crt)</a>
+        </div>
+      </div>
     </div>
   </main>
 
@@ -1182,6 +1191,7 @@
       }
 
       bringPassToFront(targetTab, { animate: true });
+      updateMobileWalletCta(targetTab);
       requestAnimationFrame(positionPortalTabThumb);
 
       if (targetTab === "content") {
@@ -1207,6 +1217,61 @@
       } else {
         stopQuotaLiveSync();
       }
+    }
+
+    let attentionRingTimer = null;
+
+    function updateMobileWalletCta(tab = currentPortalTab) {
+      const lbl = document.getElementById("walletMobileActionLabel");
+      if (!lbl) return;
+      if (tab === "mac") {
+        lbl.textContent = "Register This Device";
+      } else if (tab === "quota") {
+        lbl.textContent = "Check Speed & Quota";
+      } else {
+        const receiptEl = document.getElementById("receiptCard");
+        const hasReceipt = receiptEl && !receiptEl.classList.contains("hidden");
+        lbl.textContent = hasReceipt ? "View Active Pass" : "Open Unblock Form";
+      }
+    }
+
+    function scrollToActivePortalAction() {
+      const sheet = document.getElementById("portalActionSheet");
+      if (!sheet) return;
+      sheet.scrollIntoView({
+        behavior: reducedMotionQuery.matches ? "auto" : "smooth",
+        block: "start"
+      });
+      sheet.classList.add("is-attention-ring");
+      if (attentionRingTimer) clearTimeout(attentionRingTimer);
+      attentionRingTimer = setTimeout(() => {
+        sheet.classList.remove("is-attention-ring");
+        attentionRingTimer = null;
+      }, 750);
+
+      setTimeout(() => {
+        let targetEl = null;
+        if (currentPortalTab === "content") {
+          const formVisible = !document.getElementById("ticketForm").classList.contains("hidden");
+          if (formVisible) {
+            const nimEl = document.getElementById("nimInput");
+            const domEl = document.getElementById("domainInput");
+            targetEl = nimEl && !nimEl.value.trim() ? nimEl : domEl;
+          }
+        } else if (currentPortalTab === "mac") {
+          const macFormVisible = !document.getElementById("macForm").classList.contains("hidden");
+          if (macFormVisible) {
+            const macNim = document.getElementById("macNimInput");
+            const macAddr = document.getElementById("macAddressInput");
+            targetEl = macNim && !macNim.value.trim() ? macNim : macAddr;
+          }
+        } else if (currentPortalTab === "quota") {
+          targetEl = document.getElementById("quotaNimInput");
+        }
+        if (targetEl && typeof targetEl.focus === "function") {
+          try { targetEl.focus({ preventScroll: true }); } catch {}
+        }
+      }, 320);
     }
 
     function syncNimInputs(nim) {
@@ -2341,6 +2406,8 @@
         if (currentPortalTab !== tab) {
           switchPortalTab(tab);
           showPortalToast(msg);
+        } else if (window.innerWidth <= 979) {
+          scrollToActivePortalAction();
         }
       };
       el.addEventListener("click", (ev) => {
@@ -2457,6 +2524,7 @@
     } else if (queryTab === "quota") {
       switchPortalTab("quota");
     } else {
+      updateMobileWalletCta("content");
       requestAnimationFrame(positionPortalTabThumb);
     }
     if (document.fonts && document.fonts.ready) {
@@ -2466,22 +2534,34 @@
     (function initModularHeader() {
       const hdr = document.getElementById("siteHeader");
       if (!hdr) return;
-      const ENTER_Y = 56;
-      const EXIT_Y = 18;
+      const ENTER_Y = 48;
+      const EXIT_Y = 16;
       let isCompact = false;
       let rafPending = false;
+      let restoreTimer = null;
 
       function applyScrollState() {
         rafPending = false;
         const y = window.scrollY || window.pageYOffset || 0;
         if (!isCompact && y > ENTER_Y) {
           isCompact = true;
+          if (restoreTimer) {
+            clearTimeout(restoreTimer);
+            restoreTimer = null;
+          }
+          hdr.removeAttribute("data-header-restore");
           hdr.style.height = hdr.offsetHeight + "px";
           hdr.setAttribute("data-scrolled", "true");
         } else if (isCompact && y < EXIT_Y) {
           isCompact = false;
           hdr.removeAttribute("data-scrolled");
           hdr.style.height = "";
+          hdr.setAttribute("data-header-restore", "true");
+          if (restoreTimer) clearTimeout(restoreTimer);
+          restoreTimer = setTimeout(() => {
+            hdr.removeAttribute("data-header-restore");
+            restoreTimer = null;
+          }, 380);
         }
       }
 
@@ -2496,6 +2576,7 @@
         if (isCompact) {
           isCompact = false;
           hdr.removeAttribute("data-scrolled");
+          hdr.removeAttribute("data-header-restore");
           hdr.style.height = "";
         }
         scheduleScrollUpdate();

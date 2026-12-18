@@ -2425,22 +2425,34 @@
     (function initModularHeader() {
       const hdr = document.getElementById("siteHeader");
       if (!hdr) return;
-      const ENTER_Y = 56;
-      const EXIT_Y = 18;
+      const ENTER_Y = 48;
+      const EXIT_Y = 16;
       let isCompact = false;
       let rafPending = false;
+      let restoreTimer = null;
 
       function applyScrollState() {
         rafPending = false;
         const y = window.scrollY || window.pageYOffset || 0;
         if (!isCompact && y > ENTER_Y) {
           isCompact = true;
+          if (restoreTimer) {
+            clearTimeout(restoreTimer);
+            restoreTimer = null;
+          }
+          hdr.removeAttribute("data-header-restore");
           hdr.style.height = hdr.offsetHeight + "px";
           hdr.setAttribute("data-scrolled", "true");
         } else if (isCompact && y < EXIT_Y) {
           isCompact = false;
           hdr.removeAttribute("data-scrolled");
           hdr.style.height = "";
+          hdr.setAttribute("data-header-restore", "true");
+          if (restoreTimer) clearTimeout(restoreTimer);
+          restoreTimer = setTimeout(() => {
+            hdr.removeAttribute("data-header-restore");
+            restoreTimer = null;
+          }, 380);
         }
       }
 
@@ -2455,6 +2467,7 @@
         if (isCompact) {
           isCompact = false;
           hdr.removeAttribute("data-scrolled");
+          hdr.removeAttribute("data-header-restore");
           hdr.style.height = "";
         }
         scheduleScrollUpdate();
