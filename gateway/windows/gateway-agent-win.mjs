@@ -219,6 +219,8 @@ let configuredDnsAdapter = null;
 let configuredDnsIp = null;
 let usingWinDivert = false;
 let divertProc = null;
+let isShuttingDown = false;
+let dnsFallbackStarted = false;
 let lastDivertStateJson = "";
 let port80Listening = false;
 
@@ -1115,6 +1117,21 @@ function writeDivertState(wgList) {
   lastDivertStateJson = payload;
 }
 
+function startDnsFallbackMode(adapterInfo = null, hotspotActive = false) {
+  if (dnsFallbackStarted) return;
+  dnsFallbackStarted = true;
+  dnsProxy.bindExtraSocket("127.0.0.1", 53);
+  if (adapterInfo && adapterInfo.ip) {
+    currentUpstreamIp = adapterInfo.ip;
+    dnsProxy.bindExtraSocket(adapterInfo.ip, 53);
+    configureUpstreamDnsProxy(adapterInfo.name, adapterInfo.ip, adapterInfo.dns);
+  }
+  if (hotspotActive) {
+    dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
+    console.warn(">>> Toggle Windows Mobile Hotspot OFF -> ON once so Windows ICS reloads DNS.");
+  }
+}
+
 function startWinDivertHelper(pyInfo) {
   if (!pyInfo || !fs.existsSync(DIVERT_SCRIPT_PATH)) return false;
   try {
@@ -1126,10 +1143,13 @@ function startWinDivertHelper(pyInfo) {
     divertProc.stdout.on("data", (d) => process.stdout.write(d));
     divertProc.stderr.on("data", (d) => process.stderr.write(d));
     divertProc.on("exit", (code) => {
-      if (code !== 0 && code !== null) {
-        console.warn(`[WinDivert Warning] Helper exited with code ${code}`);
-      }
       divertProc = null;
+      if (isShuttingDown) return;
+      usingWinDivert = false;
+      console.error(
+        `[WinDivert ERROR] Kernel helper stopped (exit code ${code ?? "null"}). Check antivirus/HVCI or Windows Driver Signature Enforcement. Starting DNS fallback mode...`
+      );
+      startDnsFallbackMode(cachedAdapterMeta, hotspotActiveNow);
     });
     usingWinDivert = true;
     return true;
@@ -1398,6 +1418,7 @@ async function syncGateway() {
 }
 
 function cleanup() {
+  isShuttingDown = true;
   console.log("\n[Shutdown] Stopping WinDivert and restoring Windows hosts/Firewall/DNS/QoS rules...");
   try { if (divertProc) divertProc.kill("SIGTERM"); } catch {}
   try { if (portalServer) portalServer.close(); } catch {}
@@ -1455,15 +1476,7 @@ if (pyInfo && startWinDivertHelper(pyInfo)) {
   console.warn(">>> For GUARANTEED phone captive portal popups on Windows Mobile Hotspot, install Python 3 (x64) and run:");
   console.warn(">>>   pip install pydivert");
   console.warn("");
-  dnsProxy.bindExtraSocket("127.0.0.1", 53);
-  if (initSnap.adapter.ip) {
-    dnsProxy.bindExtraSocket(initSnap.adapter.ip, 53);
-    configureUpstreamDnsProxy(initSnap.adapter.name, initSnap.adapter.ip, initSnap.adapter.dns);
-  }
-  if (initSnap.hotspotActive) {
-    dnsProxy.bindExtraSocket(HOTSPOT_GATEWAY_IP, 53, { quiet: true });
-    console.warn(">>> Toggle Windows Mobile Hotspot OFF -> ON once so Windows ICS reloads DNS.");
-  }
+  startDnsFallbackMode(initSnap.adapter, initSnap.hotspotActive);
 }
 
 httpRedirectServer = createStudyShieldHttpServer({ port: 80, bindHost: "0.0.0.0", isPort80: true });

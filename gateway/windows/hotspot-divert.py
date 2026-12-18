@@ -57,6 +57,24 @@ DOH_CANARY_DOMAINS = {
     "use-application-dns.net",
     "mask.icloud.com",
     "mask-h2.icloud.com",
+    "mask-api.icloud.com",
+    "dns.google",
+    "dns.google.com",
+    "dns64.dns.google",
+    "cloudflare-dns.com",
+    "chrome.cloudflare-dns.com",
+    "mozilla.cloudflare-dns.com",
+    "one.one.one.one",
+    "security.cloudflare-dns.com",
+    "family.cloudflare-dns.com",
+    "dns.quad9.net",
+    "doh.opendns.com",
+    "dns.opendns.com",
+    "dns.adguard-dns.com",
+    "dns.adguard.com",
+    "doh.cleanbrowsing.org",
+    "dns.alidns.com",
+    "doh.pub",
 }
 
 WALLED_GARDEN_HOSTS = {
@@ -99,10 +117,12 @@ COMPANION_DOMAINS = {
 DEFAULT_DOH_BLOCK_IPS = {
     "8.8.8.8", "8.8.4.4",
     "1.1.1.1", "1.0.0.1",
-    "9.9.9.9", "149.112.112.112",
-    "208.67.222.222", "208.67.220.220",
+    "162.159.36.1", "162.159.46.1",
+    "172.64.36.1", "172.64.36.2",
+    "9.9.9.9", "149.112.112.112", "149.112.112.9",
+    "208.67.222.222", "208.67.220.220", "208.67.222.2", "208.67.220.2",
     "104.16.248.249", "104.16.249.249",
-    "94.140.14.14", "94.140.15.15",
+    "94.140.14.14", "94.140.15.15", "94.140.14.140", "94.140.14.141",
     "185.228.168.9", "185.228.169.9",
 }
 
@@ -570,6 +590,48 @@ class PolicyState:
         self.dynamic_wg_ips = set()
         self.doh_block_ips = set(DEFAULT_DOH_BLOCK_IPS)
         self.ip_to_domains = {}
+        self.tls_reassembly = {}
+
+    def extract_tls_sni_for_flow(self, flow_key, payload: bytes):
+        if not payload:
+            return None
+        sni = extract_tls_sni(payload)
+        if sni:
+            with self.lock:
+                self.tls_reassembly.pop(flow_key, None)
+            return sni
+
+        now = time.monotonic()
+        with self.lock:
+            if len(payload) >= 6 and payload[0] == 0x16 and payload[5] == 0x01:
+                expected = 5 + struct.unpack("!H", payload[3:5])[0]
+                if len(payload) < expected <= 8192:
+                    expired = [k for k, v in self.tls_reassembly.items() if now - v[2] > 5.0]
+                    for k in expired:
+                        self.tls_reassembly.pop(k, None)
+                    if len(self.tls_reassembly) >= 512:
+                        self.tls_reassembly.clear()
+                    self.tls_reassembly[flow_key] = [bytearray(payload), min(expected, 4096), now]
+                return None
+
+            entry = self.tls_reassembly.get(flow_key)
+            if not entry:
+                return None
+            if now - entry[2] > 5.0:
+                self.tls_reassembly.pop(flow_key, None)
+                return None
+            cap_left = 4096 - len(entry[0])
+            if cap_left > 0:
+                entry[0].extend(payload[:cap_left])
+            entry[2] = now
+            buf_bytes = bytes(entry[0])
+            sni = extract_tls_sni(buf_bytes)
+            if sni:
+                self.tls_reassembly.pop(flow_key, None)
+                return sni
+            if len(entry[0]) >= entry[1] or len(entry[0]) >= 4096:
+                self.tls_reassembly.pop(flow_key, None)
+            return None
 
     def load_dict(self, data: dict):
         gw = str(data.get("hotspotGatewayIp") or "192.168.137.1").strip()
@@ -776,6 +838,7 @@ def decide_forward_action(
     dst_port: int,
     payload: bytes,
     state: PolicyState,
+    src_port: int = 0,
 ) -> str:
     is_from_client = is_hotspot_client_ip(src_ip, state.gateway_ip)
     is_to_client = is_hotspot_client_ip(dst_ip, state.gateway_ip)
@@ -789,13 +852,20 @@ def decide_forward_action(
         return "allow"
 
     if is_from_client:
-        # Check TLS ClientHello SNI first so walled-garden CDN IPs self-register and blocked SNIs get instant RST
+        # Check TLS ClientHello SNI (including fragmented PQ ClientHello) so walled-garden CDNs allow,
+        # external DoH SNIs reset, and blocked/unapproved SNIs get instant TCP RST.
         if proto == "tcp" and dst_port == 443 and payload:
-            sni = extract_tls_sni(payload)
+            sni = state.extract_tls_sni_for_flow((src_ip, src_port, dst_ip, dst_port), payload)
             if sni:
                 if sni in WALLED_GARDEN_HOSTS or matches_domain_set(sni, WALLED_GARDEN_HOSTS):
                     state.add_dynamic_wg_ip(remote_ip)
                     return "allow"
+                if (
+                    sni in DOH_CANARY_DOMAINS
+                    or clean_host(sni) in DOH_CANARY_DOMAINS
+                    or matches_domain_set(sni, DOH_CANARY_DOMAINS)
+                ):
+                    return "rst"
                 sni_blocked = state.record_live_sni(remote_ip, sni)
                 if not state.is_approved(client_ip) or sni_blocked:
                     return "rst"
@@ -809,7 +879,10 @@ def decide_forward_action(
                 return "redirect_captive"
             return "rst" if proto == "tcp" else "drop"
 
-        # Approved client (or --dns-only): block DoT (:853), public DoH (:443), and external DNS bypasses
+        # Approved client (or --dns-only): drop external QUIC/HTTP3 (udp/443) so clients fall back to TCP/443 SNI,
+        # and block DoT (:853), public DoH (:443), and external DNS bypasses.
+        if proto == "udp" and dst_port == 443:
+            return "drop"
         if dst_port == 853:
             return "rst" if proto == "tcp" else "drop"
         if dst_port == 443 and remote_ip in state.doh_block_ips:
@@ -842,11 +915,13 @@ def decide_forward_action(
     return "allow"
 
 
-def build_test_tls_client_hello(server_name: str) -> bytes:
+def build_test_tls_client_hello(server_name: str, pad_key_share_len: int = 0) -> bytes:
     sni_bytes = server_name.encode("ascii")
     sni_entry = struct.pack("!BH", 0, len(sni_bytes)) + sni_bytes
     sni_ext_data = struct.pack("!H", len(sni_entry)) + sni_entry
-    ext = struct.pack("!HH", 0x0000, len(sni_ext_data)) + sni_ext_data
+    sni_ext = struct.pack("!HH", 0x0000, len(sni_ext_data)) + sni_ext_data
+    pad_ext = struct.pack("!HH", 0x0033, pad_key_share_len) + (b"\xaa" * pad_key_share_len) if pad_key_share_len > 0 else b""
+    ext = pad_ext + sni_ext
     hello_body = (
         b"\x03\x03"
         + (b"\x11" * 32)
@@ -922,6 +997,25 @@ def run_self_test():
     assert state.is_ip_currently_blocked("207.45.72.215") is True
     assert state.build_block_portal_url("assets.nflxext.com") == "https://studyshield-id.netlify.app/?domain=netflix.com"
     assert clean_host("https.tiktok.com") == "tiktok.com"
+
+    # External QUIC (udp/443) dropped to force TCP fallback; walled-garden QUIC allowed
+    assert decide_forward_action("192.168.137.99", "142.250.190.46", "udp", 443, b"\xc3\x00\x00\x01", state) == "drop"
+    state.add_dynamic_wg_ip("104.18.2.3")
+    assert decide_forward_action("192.168.137.99", "104.18.2.3", "udp", 443, b"\xc3\x00\x00\x01", state) == "allow"
+
+    # Public DoH resolver domains blocked on both DNS (nxdomain) and TLS SNI (rst)
+    for doh_host in ("dns.google", "chrome.cloudflare-dns.com", "dns.adguard-dns.com"):
+        assert decide_dns_action("192.168.137.99", doh_host, state) == "nxdomain"
+        ch_doh = build_test_tls_client_hello(doh_host)
+        assert decide_forward_action("192.168.137.99", "140.82.121.3", "tcp", 443, ch_doh, state) == "rst"
+
+    # Fragmented Post-Quantum TLS 1.3 ClientHello split across 2 TCP segments reassembles SNI
+    ch_pq = build_test_tls_client_hello("www.netflix.com", pad_key_share_len=1250)
+    assert extract_tls_sni(ch_pq[:1200]) is None
+    assert extract_tls_sni(ch_pq) == "www.netflix.com"
+    assert decide_forward_action("192.168.137.99", "3.230.129.99", "tcp", 443, ch_pq[:1200], state, src_port=51111) == "allow"
+    assert decide_forward_action("192.168.137.99", "3.230.129.99", "tcp", 443, ch_pq[1200:], state, src_port=51111) == "rst"
+    assert state.is_ip_currently_blocked("3.230.129.99") is True
 
     # Unblock netflix.com -> ALL Netflix & CDN domains switch to resolve_unfiltered and clear cached IP blocks!
     state.load_dict({
@@ -1074,6 +1168,7 @@ def main():
         with DivertCls(dns_filter, layer=pydivert.Layer.NETWORK) as w:
             handles.append(w)
             net_handle_ref[0] = w
+            last_dns_err_log = 0.0
             print("[WinDivert] Layer.NETWORK DNS interceptor ACTIVE (TTL clamp=5s + captive/block sinkhole)", flush=True)
             for packet in w:
                 if stop_event.is_set():
@@ -1081,6 +1176,8 @@ def main():
                 try:
                     payload = bytes(packet.payload or b"")
                     if packet.is_outbound:
+                        if is_hotspot_client_ip(packet.dst_addr, state.gateway_ip):
+                            hotspot_iface_ref[0] = packet.interface
                         parsed = parse_dns_query(payload)
                         if parsed and parsed["qname"]:
                             ips = extract_ipv4_answers(payload, parsed["question_end"])
@@ -1188,7 +1285,11 @@ def main():
                     reply_pkt = pydivert.Packet(raw_reply, packet.interface, pydivert.Direction.OUTBOUND)
                     with net_send_lock:
                         w.send(reply_pkt, recalculate_checksum=True)
-                except Exception:
+                except Exception as exc:
+                    now_ts = time.monotonic()
+                    if now_ts - last_dns_err_log >= 5.0:
+                        last_dns_err_log = now_ts
+                        print(f"[WinDivert DNS Warning] {exc}", file=sys.stderr, flush=True)
                     try:
                         with net_send_lock:
                             w.send(packet, recalculate_checksum=False)
@@ -1202,21 +1303,32 @@ def main():
         )
         with DivertCls(fwd_filter, layer=pydivert.Layer.NETWORK_FORWARD) as w:
             handles.append(w)
-            print("[WinDivert] Layer.NETWORK_FORWARD firewall ACTIVE (SNI/Host filter + instant TCP RST/302 cutoff)", flush=True)
+            last_fwd_err_log = 0.0
+            print("[WinDivert] Layer.NETWORK_FORWARD firewall ACTIVE (SNI/Host + QUIC drop + PQ TLS + RST/302)", flush=True)
             for packet in w:
                 if stop_event.is_set():
                     break
                 try:
                     if packet.ipv6:
                         continue
-                    if is_hotspot_client_ip(packet.src_addr, state.gateway_ip):
+                    # Capture egress interface pointing TO hotspot clients on NETWORK_FORWARD
+                    if is_hotspot_client_ip(packet.dst_addr, state.gateway_ip):
                         hotspot_iface_ref[0] = packet.interface
 
                     proto = "tcp" if packet.tcp else ("udp" if packet.udp else "other")
+                    src_port = int(packet.src_port) if (packet.tcp or packet.udp) else 0
                     dst_port = int(packet.dst_port) if (packet.tcp or packet.udp) else 0
                     need_payload = (proto == "udp" and dst_port == 53) or (proto == "tcp" and dst_port in (80, 443))
                     payload = bytes(packet.payload or b"") if need_payload else b""
-                    action = decide_forward_action(packet.src_addr, packet.dst_addr, proto, dst_port, payload, state)
+                    action = decide_forward_action(
+                        packet.src_addr,
+                        packet.dst_addr,
+                        proto,
+                        dst_port,
+                        payload,
+                        state,
+                        src_port=src_port,
+                    )
 
                     if action == "allow":
                         w.send(packet, recalculate_checksum=False)
@@ -1237,7 +1349,11 @@ def main():
                             inject_to_hotspot_client(build_tcp_rst_for_sender(parsed_tcp))
                         elif action == "rst_inbound":
                             inject_to_hotspot_client(build_tcp_rst_for_receiver(parsed_tcp))
-                except Exception:
+                except Exception as exc:
+                    now_ts = time.monotonic()
+                    if now_ts - last_fwd_err_log >= 5.0:
+                        last_fwd_err_log = now_ts
+                        print(f"[WinDivert Forward Warning] {exc}", file=sys.stderr, flush=True)
                     try:
                         w.send(packet, recalculate_checksum=False)
                     except Exception:

@@ -196,6 +196,7 @@ export function buildPfAnchorConf({
     `block drop in quick on ${hotspotIface} proto { tcp udp } from any to <ss_doh_block> port 443`,
     `pass quick on ${hotspotIface} from any to <ss_wg>`,
     `pass quick on ${hotspotIface} from <ss_wg> to any`,
+    `block drop in quick on ${hotspotIface} proto udp from any to any port 443`,
     ...(blockedIpList.length > 0
       ? [
           `block return-rst in quick on ${hotspotIface} proto tcp from any to <ss_blocked_ips>`,

@@ -60,7 +60,25 @@ export const SAFETY_ALLOWED_DOMAINS = [
 export const DOH_CANARY_DOMAINS = new Set([
   "use-application-dns.net",
   "mask.icloud.com",
-  "mask-h2.icloud.com"
+  "mask-h2.icloud.com",
+  "mask-api.icloud.com",
+  "dns.google",
+  "dns.google.com",
+  "dns64.dns.google",
+  "cloudflare-dns.com",
+  "chrome.cloudflare-dns.com",
+  "mozilla.cloudflare-dns.com",
+  "one.one.one.one",
+  "security.cloudflare-dns.com",
+  "family.cloudflare-dns.com",
+  "dns.quad9.net",
+  "doh.opendns.com",
+  "dns.opendns.com",
+  "dns.adguard-dns.com",
+  "dns.adguard.com",
+  "doh.cleanbrowsing.org",
+  "dns.alidns.com",
+  "doh.pub"
 ]);
 
 export const CAPTIVE_PROBE_HOSTS = new Set([
@@ -90,14 +108,23 @@ export const DOH_BLOCK_IPS = [
   "8.8.4.4",
   "1.1.1.1",
   "1.0.0.1",
+  "162.159.36.1",
+  "162.159.46.1",
+  "172.64.36.1",
+  "172.64.36.2",
   "9.9.9.9",
   "149.112.112.112",
+  "149.112.112.9",
   "208.67.222.222",
   "208.67.220.220",
+  "208.67.222.2",
+  "208.67.220.2",
   "104.16.248.249",
   "104.16.249.249",
   "94.140.14.14",
   "94.140.15.15",
+  "94.140.14.140",
+  "94.140.14.141",
   "185.228.168.9",
   "185.228.169.9"
 ];
