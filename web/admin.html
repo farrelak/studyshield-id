@@ -18,455 +18,195 @@
   <script src="./config.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="./styles.css" />
-  <style>
-    .topbar { background-color: #0f294a; color: #ffffff; border-bottom: 3px solid #091b32; padding: 13px 20px; }
-    .topbar-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-    .brand-title { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.3; color: #ffffff; }
-    .brand-sub { font-family: var(--mono); font-size: 11px; color: #cbd5e1; margin-top: 2px; }
-    .status-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
-    .sys-badge {
-      font-family: var(--mono);
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 2px;
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      color: #f8fafc;
-    }
-    .sys-badge.ok { background: #14532d; border-color: #22c55e; color: #dcfce7; }
-    .sys-badge.warn { background: #78350f; border-color: #f59e0b; color: #fef3c7; }
-
-    .subbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 20px; }
-    .subbar-inner { max-width: 1180px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
-
-    .container { max-width: 1180px; margin: 20px auto; padding: 0 20px 44px; }
-
-    .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; margin-bottom: 20px; }
-    .panel-header {
-      padding: 12px 16px;
-      border-bottom: 1px solid var(--border);
-      background: var(--subtle-bg);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .panel-title {
-      font-size: 12.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--navy-ink);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .panel-body { padding: 16px; }
-
-    .toolbar-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-
-    .toolbar-row .chip-row {
-      margin-top: 0;
-    }
-
-    .search-box {
-      width: 260px;
-      max-width: 100%;
-    }
-
-    .table-scroll { width: 100%; overflow-x: auto; }
-    table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    table.data-table th {
-      text-align: left;
-      padding: 8px 8px;
-      background: var(--subtle-bg);
-      border: 1px solid var(--border);
-      font-weight: 700;
-      color: var(--navy-ink);
-      text-transform: uppercase;
-      font-size: 10.5px;
-      letter-spacing: 0.03em;
-      white-space: nowrap;
-    }
-    table.data-table td { padding: 8px 8px; border: 1px solid var(--border); vertical-align: middle; color: var(--text); }
-
-    input[type="text"], input[type="email"], input[type="password"] {
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--border-strong);
-      border-radius: 2px;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      background: var(--surface);
-      color: var(--text);
-    }
-    input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, select.duration-select:focus {
-      border-color: var(--navy-ink);
-      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22);
-      outline: none;
-    }
-
-    select.duration-select {
-      padding: 5px 6px;
-      border: 1px solid var(--border-strong);
-      border-radius: 2px;
-      font-family: var(--mono);
-      font-size: 11px;
-      background: var(--surface);
-      color: var(--text);
-      max-width: 160px;
-    }
-
-    .action-group {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 7px 12px;
-      font-size: 12px;
-      font-weight: 600;
-      border-radius: 2px;
-      border: 1px solid transparent;
-      font-family: var(--sans);
-      text-decoration: none;
-      line-height: 1.25;
-      transition: background-color 0.15s ease, opacity 0.15s ease;
-    }
-    .btn:active:not(:disabled) { transform: translateY(1px); }
-    .btn:disabled { opacity: 0.6; }
-    .btn-primary { background: #0f294a; color: #ffffff; border-color: #091b32; }
-    .btn-primary:hover:not(:disabled) { background: #091b32; }
-    html[data-theme="dark"] .btn-primary { background: #2563eb; border-color: #1d4ed8; }
-    html[data-theme="dark"] .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
-    .btn-approve { background: #15803d; color: #ffffff; border-color: #166534; padding: 5px 9px; font-size: 11.5px; }
-    .btn-approve:hover:not(:disabled) { background: #166534; }
-    .btn-reject { background: var(--surface); color: var(--red); border-color: var(--red); padding: 5px 9px; font-size: 11.5px; }
-    .btn-reject:hover:not(:disabled) { background: var(--red-bg); }
-    .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border-strong); padding: 5px 9px; font-size: 11.5px; }
-    .btn-outline:hover:not(:disabled) { background: var(--subtle-bg); }
-    .btn-icon { padding: 5px 8px; min-width: 28px; font-size: 13px; line-height: 1; }
-
-    .tag { display: inline-block; font-family: var(--mono); font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 2px; text-transform: uppercase; white-space: nowrap; }
-    .tag-blocked { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-border); }
-    .tag-allowed { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-border); }
-    .tag-pending { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-border); }
-    .tag-info { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-border); }
-
-    .timer-pill { display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 2px; background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-border); white-space: nowrap; }
-    .timer-pill.expiring { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
-
-    .mini-bar { width: 100%; height: 6px; background: var(--border-light); border-radius: 2px; overflow: hidden; margin-top: 4px; }
-    .mini-bar-fill { height: 100%; background: var(--navy-ink); }
-    .mini-bar-fill.over { background: var(--red); }
-
-    .notice-bar {
-      border-left: 4px solid var(--green);
-      background: var(--green-bg);
-      border-top: 1px solid var(--green-border);
-      border-right: 1px solid var(--green-border);
-      border-bottom: 1px solid var(--green-border);
-      padding: 10px 14px;
-      margin-bottom: 14px;
-      border-radius: 2px;
-      font-size: 12.5px;
-      color: var(--text);
-    }
-    .notice-bar.error {
-      border-left-color: var(--red);
-      background: var(--red-bg);
-      border-color: var(--red-border);
-      color: var(--red);
-    }
-    .notice-bar.warn {
-      border-left-color: var(--amber);
-      background: var(--amber-bg);
-      border-color: var(--amber-border);
-      color: var(--amber);
-    }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
-    }
-    .kpi-card {
-      background: var(--subtle-bg);
-      border: 1px solid var(--border);
-      border-radius: 3px;
-      padding: 12px 14px;
-    }
-    .kpi-label {
-      font-family: var(--mono);
-      font-size: 10.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--muted);
-      margin-bottom: 4px;
-    }
-    .kpi-val {
-      font-family: var(--mono);
-      font-size: 20px;
-      font-weight: 700;
-      color: var(--navy-ink);
-      line-height: 1.25;
-    }
-    .kpi-sub {
-      font-size: 11px;
-      color: var(--muted);
-      margin-top: 4px;
-    }
-
-    .charts-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-    }
-    .chart-box {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 3px;
-      padding: 12px 14px;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-    .chart-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      color: var(--navy-ink);
-      margin-bottom: 10px;
-    }
-    .chart-canvas-wrap {
-      position: relative;
-      height: 230px;
-      width: 100%;
-    }
-
-    .rule-note {
-      display: inline-block;
-      margin-top: 6px;
-      font-size: 10.5px;
-      font-family: var(--mono);
-      color: var(--green);
-    }
-
-    @media (max-width: 960px) {
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .charts-grid { grid-template-columns: 1fr; }
-    }
-    @media (max-width: 560px) {
-      .kpi-grid { grid-template-columns: 1fr; }
-      .container { padding: 0 12px 32px; }
-      .btn { min-height: 38px; }
-      .search-box { width: 100%; }
-    }
-
-    .footer {
-      max-width: 1180px;
-      margin: 0 auto 24px;
-      padding: 0 20px;
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--label);
-      gap: 8px;
-    }
-  </style>
 </head>
 <body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
 
-  <header class="topbar">
-    <div class="topbar-inner">
-      <div>
-        <h1 class="brand-title">President University - StudyShield NAC Console</h1>
-        <div class="brand-sub">MAC Access Control | Traffic Engineering (QoS) | NextDNS Policy Bridge</div>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-cluster">
+        <a href="./index.html" class="brand-mark">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2.5L4.5 5.6V11.4C4.5 16.3 7.7 20.6 12 22C16.3 20.6 19.5 16.3 19.5 11.4V5.6L12 2.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M9.2 12.1L11.2 14.1L15 10.1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>StudyShield</span>
+        </a>
+        <span class="header-pill">Network Operations</span>
       </div>
-      <div class="status-strip">
-        <span id="dbStatusBadge" class="sys-badge warn">DB: LOCAL DEMO MODE</span>
-        <span id="gatewayStatusBadge" class="sys-badge warn">GATEWAY: STANDBY</span>
-        <span id="adminStudyHoursBadge" class="sys-badge ok">STUDY HOURS: 19:00-23:00 WIB</span>
+
+      <div class="header-controls">
+        <nav class="mode-nav" aria-label="Workspace navigation">
+          <a href="./index.html" class="mode-btn">Student Portal</a>
+          <a href="./admin.html" class="mode-btn" aria-current="page">Admin Console</a>
+        </nav>
+        <button type="button" id="adminThemeToggleBtn" class="tactile-btn tactile-btn--sm" onclick="toggleAdminTheme()" aria-label="Switch color theme">Theme: Porcelain</button>
+        <button type="button" id="signOutBtn" class="tactile-btn tactile-btn--sm hidden" onclick="signOutAdmin()">Sign Out</button>
       </div>
     </div>
   </header>
 
-  <nav class="subbar" aria-label="Admin Navigation">
-    <div class="subbar-inner">
-      <span class="mono" style="color: var(--muted);">ADMIN ENDPOINT: /admin.html</span>
-      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-        <button type="button" id="adminThemeToggleBtn" class="theme-btn" onclick="toggleAdminTheme()">Theme: Light</button>
-        <a href="./index.html" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Open Student Portal</a>
-        <button type="button" id="signOutBtn" class="btn btn-outline hidden" onclick="signOutAdmin()">Sign Out</button>
+  <main id="main-content" class="main-stage">
+    <div class="hero-intro">
+      <div>
+        <h1>Network Operations Admin Console</h1>
+        <p class="hero-subtitle">MAC Access Control, Traffic Engineering (QoS), Timed Exception Moderation, and NextDNS Policy Bridge.</p>
+      </div>
+      <div class="status-badges-row">
+        <span id="dbStatusBadge" class="sys-pill warn">DB: CONNECTING</span>
+        <span id="gatewayStatusBadge" class="sys-pill warn">GATEWAY: STANDBY</span>
+        <span id="adminStudyHoursBadge" class="sys-pill ok">STUDY HOURS: 19:00-23:00 WIB</span>
       </div>
     </div>
-  </nav>
 
-  <main class="container">
-
-    <section id="adminPinGate" class="panel" style="max-width: 440px; margin: 28px auto;" aria-label="Network Operations Login">
-      <div class="panel-header">
-        <span class="panel-title">Network Operations Login</span>
+    <section class="admin-drawer" aria-label="Admin Console Workspace">
+      <div class="drawer-handle-wrap" aria-hidden="true">
+        <div class="drawer-handle-pill"></div>
       </div>
-      <div class="panel-body">
-        <p style="font-size: 13px; color: var(--muted); margin-bottom: 14px;">
-          Sign in with your Network Operations account to manage MAC access, bandwidth shaping, and NextDNS exceptions.
+
+      <!-- AUTHENTICATION GATE -->
+      <section id="adminPinGate" class="admin-gate-card" aria-label="Network Operations Login">
+        <div class="drawer-title-group" style="margin-bottom: 12px;">
+          <span class="drawer-kicker">Supabase Network Ops Auth</span>
+          <h2 style="margin: 0;">Sign In to StudyShield Console</h2>
+        </div>
+        <p class="section-desc" style="margin-bottom: 16px;">
+          Authenticate with your Network Operations account to approve MAC devices, shape bandwidth, and push NextDNS exceptions.
         </p>
-        <form onsubmit="unlockAdmin(event)" style="display: flex; flex-direction: column; gap: 10px;">
-          <div class="field" style="margin-bottom: 0;">
-            <label for="adminEmailInput">Admin Email</label>
-            <input type="email" id="adminEmailInput" placeholder="admin@president.ac.id" autocomplete="username" required />
+        <form onsubmit="unlockAdmin(event)" style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="field-group">
+            <label class="field-label" for="adminEmailInput">Admin Email</label>
+            <input type="email" id="adminEmailInput" class="field-input field-input--mono" placeholder="admin@president.ac.id" autocomplete="username" required />
           </div>
-          <div class="field" style="margin-bottom: 0;">
-            <label for="adminPinInput">Password</label>
-            <input type="password" id="adminPinInput" placeholder="Enter password" autocomplete="current-password" required />
+          <div class="field-group">
+            <label class="field-label" for="adminPinInput">Password</label>
+            <input type="password" id="adminPinInput" class="field-input field-input--mono" placeholder="Enter password" autocomplete="current-password" required />
           </div>
-          <button type="submit" id="adminSignInBtn" class="btn btn-primary" style="margin-top: 2px;">Sign In</button>
+          <button type="submit" id="adminSignInBtn" class="tactile-btn tactile-btn--primary" style="margin-top: 4px;">Sign In</button>
         </form>
-        <div id="pinError" class="mono" role="alert" style="color: var(--red); font-size: 12px; margin-top: 10px;"></div>
-      </div>
-    </section>
-
-    <div id="adminWorkspace" class="hidden">
-
-      <div id="adminNoticeBanner" class="alert-banner info hidden" role="status" aria-live="polite">
-        <span id="adminNoticeText"></span>
-        <button type="button" class="alert-dismiss" aria-label="Dismiss notice" onclick="hideAdminNotice()">&times;</button>
-      </div>
-
-      <!-- PANEL 0: REAL-TIME ANALYTICS DASHBOARD -->
-      <section class="panel" aria-label="Real-Time Dormitory Traffic and Security Analytics">
-        <div class="panel-header">
-          <span class="panel-title">0. Real-Time Dormitory Traffic &amp; Security Analytics</span>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <span id="analyticsLiveTimestamp" class="mono" style="font-size: 11px; color: var(--muted);">Awaiting telemetry...</span>
-            <button type="button" id="toggleAnalyticsBtn" class="btn btn-outline" onclick="toggleAnalyticsPanel()">Hide Charts</button>
-          </div>
-        </div>
-        <div id="analyticsPanelBody" class="panel-body">
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-label">Total Bandwidth Allocated</div>
-              <div id="kpiTotalSpeed" class="kpi-val">0.0 Mbps</div>
-              <div id="kpiTotalSpeedSub" class="kpi-sub">No registered devices</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Total Data Consumed</div>
-              <div id="kpiTotalData" class="kpi-val">0.0 MB</div>
-              <div id="kpiTotalDataSub" class="kpi-sub">0% of 0 MB total quota</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Active Online Devices</div>
-              <div id="kpiOnlineDevices" class="kpi-val">0 / 0</div>
-              <div id="kpiOnlineDevicesSub" class="kpi-sub">Waiting for gateway heartbeat</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">Blocked Domains Enforced</div>
-              <div id="kpiBlockedRules" class="kpi-val">0</div>
-              <div id="kpiBlockedRulesSub" class="kpi-sub">0/4 rules active | 0 pending tickets</div>
-            </div>
-          </div>
-
-          <div class="charts-grid">
-            <div class="chart-box">
-              <div class="chart-title">Data Quota Usage per Device (MB)</div>
-              <div class="chart-canvas-wrap">
-                <canvas id="chartQuotaUsage"></canvas>
-              </div>
-            </div>
-            <div class="chart-box">
-              <div class="chart-title">Active Bandwidth Allocation (Mbps)</div>
-              <div class="chart-canvas-wrap">
-                <canvas id="chartBandwidthCap"></canvas>
-              </div>
-            </div>
-            <div class="chart-box">
-              <div class="chart-title">Top Requested / Blocked Categories</div>
-              <div class="chart-canvas-wrap">
-                <canvas id="chartCategorySplit"></canvas>
-              </div>
-            </div>
-          </div>
-        </div>
+        <div id="pinError" class="mono" role="alert" style="color: var(--status-red-solid); font-size: 0.84rem; font-weight: 600; margin-top: 12px;"></div>
       </section>
 
-      <!-- PANEL 1: CONTENT MODERATION QUEUE -->
-      <section class="panel" aria-label="Student Academic Exception Queue">
-        <div class="panel-header">
-          <span class="panel-title">
-            1. Student Academic Exception Queue (Content Moderation)
-            <span id="pendingCountBadge" class="tag tag-pending">0 PENDING</span>
-          </span>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <span id="apiSyncStatus" class="mono" style="font-size: 11px; color: var(--muted);">Live sync every 2s</span>
-            <button type="button" id="approveAllPendingBtn" class="btn btn-approve hidden" onclick="approveAllPendingTickets()">Approve All Pending</button>
-            <button type="button" class="btn btn-outline" onclick="refreshAllData()">Refresh</button>
-            <span id="resetQueueArea" class="inline-confirm">
-              <button type="button" id="resetQueueBtn" class="btn btn-reject" onclick="armResetQueue()">Reset Queue</button>
-            </span>
+      <!-- UNLOCKED ADMIN WORKSPACE -->
+      <div id="adminWorkspace" class="hidden">
+        <div class="drawer-grabber-bar">
+          <div class="drawer-title-group">
+            <span class="drawer-kicker">Live Policy Control</span>
+            <h2 style="margin: 0;">Dormitory NAC Operations Drawer</h2>
           </div>
+          <span id="apiSyncStatus" class="mono" style="font-size: 0.8rem; font-weight: 600; color: var(--ink-secondary);">Live sync every 2s</span>
         </div>
-        <div class="panel-body">
-          <div class="toolbar-row">
+
+        <div id="adminNoticeBanner" class="alert-box alert-box--info hidden" role="status" aria-live="polite">
+          <span id="adminNoticeText"></span>
+          <button type="button" class="alert-dismiss" aria-label="Dismiss notice" onclick="hideAdminNotice()">&times;</button>
+        </div>
+
+        <nav class="admin-jump-nav" aria-label="Admin sections">
+          <a href="#panel0" class="jump-pill">0. Analytics</a>
+          <a href="#panel1" class="jump-pill">1. Queue</a>
+          <a href="#panel2" class="jump-pill">2. Devices &amp; QoS</a>
+          <a href="#panel3" class="jump-pill">3. DNS Rules</a>
+          <a href="#panel4" class="jump-pill">4. 10-URL Audit</a>
+        </nav>
+
+        <!-- PANEL 0: REAL-TIME ANALYTICS -->
+        <section id="panel0" class="admin-section" aria-label="Real-Time Dormitory Traffic and Security Analytics">
+          <div class="panel-header">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+              <h2 style="margin: 0;">0. Real-Time Dormitory Traffic &amp; Security Analytics</h2>
+              <span id="analyticsLiveTimestamp" class="mono" style="font-size: 0.78rem; color: var(--ink-secondary);">Awaiting telemetry...</span>
+            </div>
+            <button type="button" id="toggleAnalyticsBtn" class="tactile-btn tactile-btn--sm" onclick="toggleAnalyticsPanel()">Hide Charts</button>
+          </div>
+
+          <div id="analyticsPanelBody">
+            <div class="kpi-grid">
+              <div class="kpi-tile">
+                <p class="kpi-label">Total Bandwidth Allocated</p>
+                <p id="kpiTotalSpeed" class="kpi-val">0.0 Mbps</p>
+                <p id="kpiTotalSpeedSub" class="kpi-sub">No registered devices</p>
+              </div>
+              <div class="kpi-tile kpi-tile--green">
+                <p class="kpi-label">Total Data Consumed</p>
+                <p id="kpiTotalData" class="kpi-val">0.0 MB</p>
+                <p id="kpiTotalDataSub" class="kpi-sub">0% of 0 MB total quota</p>
+              </div>
+              <div class="kpi-tile kpi-tile--amber">
+                <p class="kpi-label">Active Online Devices</p>
+                <p id="kpiOnlineDevices" class="kpi-val">0 / 0</p>
+                <p id="kpiOnlineDevicesSub" class="kpi-sub">Waiting for gateway heartbeat</p>
+              </div>
+              <div class="kpi-tile kpi-tile--red">
+                <p class="kpi-label">Blocked Domains Enforced</p>
+                <p id="kpiBlockedRules" class="kpi-val">0</p>
+                <p id="kpiBlockedRulesSub" class="kpi-sub">0/4 rules active | 0 pending tickets</p>
+              </div>
+            </div>
+
+            <div class="charts-grid">
+              <div class="chart-card">
+                <h3>Data Quota Usage per Device (MB)</h3>
+                <div class="chart-canvas-wrap">
+                  <canvas id="chartQuotaUsage"></canvas>
+                </div>
+              </div>
+              <div class="chart-card">
+                <h3>Active Bandwidth Allocation (Mbps)</h3>
+                <div class="chart-canvas-wrap">
+                  <canvas id="chartBandwidthCap"></canvas>
+                </div>
+              </div>
+              <div class="chart-card">
+                <h3>Top Requested / Blocked Categories</h3>
+                <div class="chart-canvas-wrap">
+                  <canvas id="chartCategorySplit"></canvas>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 1: CONTENT MODERATION QUEUE -->
+        <section id="panel1" class="admin-section" aria-label="Student Academic Exception Queue">
+          <div class="panel-header">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+              <h2 style="margin: 0;">1. Student Academic Exception Queue</h2>
+              <span id="pendingCountBadge" class="status-pill status-pill--pending">0 PENDING</span>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+              <button type="button" id="approveAllPendingBtn" class="tactile-btn tactile-btn--success tactile-btn--sm hidden" onclick="approveAllPendingTickets()">Approve All Pending</button>
+              <button type="button" class="tactile-btn tactile-btn--sm" onclick="refreshAllData()">Refresh</button>
+              <span id="resetQueueArea" style="display: inline-flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" id="resetQueueBtn" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="armResetQueue()">Reset Queue</button>
+              </span>
+            </div>
+          </div>
+
+          <div class="toolbar-strip">
             <div class="chip-row" role="group" aria-label="Ticket status filter">
               <button type="button" class="chip-btn active" data-tfilter="all" onclick="setTicketFilter('all')">All Tickets</button>
               <button type="button" class="chip-btn" data-tfilter="pending" onclick="setTicketFilter('pending')">Pending</button>
               <button type="button" class="chip-btn" data-tfilter="approved" onclick="setTicketFilter('approved')">Active Access</button>
             </div>
           </div>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Ticket ID</th>
-                  <th>Student NIM</th>
-                  <th>Target Domain</th>
-                  <th>Academic Purpose</th>
-                  <th>Status</th>
-                  <th>TTL / Auto-Delete</th>
-                  <th>Timed Decision (NextDNS API)</th>
-                </tr>
-              </thead>
-              <tbody id="ticketsTableBody">
-                <tr>
-                  <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading tickets...</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
-      <!-- PANEL 2: MAC ADDRESS REGISTRATION & TRAFFIC ENGINEERING -->
-      <section class="panel" aria-label="Registered Devices and Traffic Engineering">
-        <div class="panel-header">
-          <span class="panel-title">
-            2. Registered Devices (MAC NAC) &amp; Traffic Engineering (QoS)
-            <span id="deviceCountBadge" class="tag tag-allowed">0 DEVICES</span>
-          </span>
-          <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-            <button type="button" class="btn btn-outline" onclick="exportRouterAcl()">Export Router ACL (JSON)</button>
+          <div id="ticketsTableBody" class="admin-list">
+            <div class="alert-box alert-box--info" style="margin-bottom: 0;">Loading tickets...</div>
           </div>
-        </div>
-        <div class="panel-body">
-          <div class="toolbar-row">
+        </section>
+
+        <!-- PANEL 2: REGISTERED DEVICES & TRAFFIC ENGINEERING -->
+        <section id="panel2" class="admin-section" aria-label="Registered Devices and Traffic Engineering">
+          <div class="panel-header">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+              <h2 style="margin: 0;">2. Registered Devices (MAC NAC) &amp; Traffic Engineering</h2>
+              <span id="deviceCountBadge" class="status-pill status-pill--active">0 DEVICES</span>
+            </div>
+            <button type="button" class="tactile-btn tactile-btn--sm" onclick="exportRouterAcl()">Export Router ACL (JSON)</button>
+          </div>
+
+          <div class="toolbar-strip">
             <div class="chip-row" role="group" aria-label="Device status filter">
               <button type="button" class="chip-btn active" data-dfilter="all" onclick="setDeviceFilter('all')">All</button>
               <button type="button" class="chip-btn" data-dfilter="online" onclick="setDeviceFilter('online')">Online</button>
@@ -474,68 +214,45 @@
               <button type="button" class="chip-btn" data-dfilter="throttled" onclick="setDeviceFilter('throttled')">Throttled</button>
               <button type="button" class="chip-btn" data-dfilter="tether" onclick="setDeviceFilter('tether')">Tether Suspected</button>
             </div>
-            <div class="search-box">
-              <label for="deviceSearchInput" class="hidden">Search registered devices</label>
-              <input type="text" id="deviceSearchInput" placeholder="Search NIM, device, MAC, or IP..." oninput="handleDeviceSearch(this.value)" />
+            <div class="search-input-wrap">
+              <label for="deviceSearchInput" class="sr-only">Search registered devices</label>
+              <input type="text" id="deviceSearchInput" class="field-input field-input--mono" placeholder="Search NIM, device, MAC, or IP..." oninput="handleDeviceSearch(this.value)" />
             </div>
           </div>
-          <div class="table-scroll">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Student NIM</th>
-                  <th>Device</th>
-                  <th>MAC Address &amp; IP</th>
-                  <th>NAC Status</th>
-                  <th>Speed Cap (Gateway)</th>
-                  <th>Data Capacity &amp; Usage</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody id="devicesTableBody">
-                <tr>
-                  <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading registered devices...</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
 
-      <!-- PANEL 3: ACTIVE DNS CATEGORY RULES -->
-      <section class="panel" aria-label="Active DNS Category Rules">
-        <div class="panel-header">
-          <span class="panel-title">3. Active DNS Category Rules</span>
-          <span class="mono" style="font-size: 11px; color: var(--muted);">Rule #001 locked; other categories sync live to Supabase &amp; NextDNS</span>
-        </div>
-        <div class="panel-body table-scroll">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Policy Rule</th>
-                <th>Managed Domains</th>
-                <th>Enforcement State</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody id="rulesTableBody"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- PANEL 4: 10-URL AUDIT -->
-      <section class="panel" aria-label="10-URL Compliance Verification Audit">
-        <div class="panel-header">
-          <span class="panel-title">4. 10-URL Compliance Verification Audit</span>
-          <button type="button" id="runAuditBtn" class="btn btn-primary" onclick="runTenUrlAudit()">Run 10-URL Audit</button>
-        </div>
-        <div class="panel-body">
-          <div id="auditSummaryBanner" class="notice-bar hidden" aria-live="polite">
-            <strong class="mono" id="auditSummaryTitle">AUDIT COMPLETE</strong>
-            <div id="auditSummaryText" style="margin-top: 2px;"></div>
+          <div id="devicesTableBody" class="admin-list">
+            <div class="alert-box alert-box--info" style="margin-bottom: 0;">Loading registered devices...</div>
           </div>
+        </section>
+
+        <!-- PANEL 3: ACTIVE DNS CATEGORY RULES -->
+        <section id="panel3" class="admin-section" aria-label="Active DNS Category Rules">
+          <div class="panel-header">
+            <div>
+              <h2 style="margin: 0;">3. Active DNS Category Rules</h2>
+              <p class="section-desc" style="margin: 4px 0 0;">Rule #001 stays locked; domain edits and toggles sync live to Supabase and NextDNS.</p>
+            </div>
+          </div>
+
+          <div id="rulesTableBody" class="admin-list"></div>
+        </section>
+
+        <!-- PANEL 4: 10-URL COMPLIANCE VERIFICATION AUDIT -->
+        <section id="panel4" class="admin-section" aria-label="10-URL Compliance Verification Audit">
+          <div class="panel-header">
+            <h2 style="margin: 0;">4. 10-URL Compliance Verification Audit</h2>
+            <button type="button" id="runAuditBtn" class="tactile-btn tactile-btn--primary" onclick="runTenUrlAudit()">Run 10-URL Audit</button>
+          </div>
+
+          <div id="auditSummaryBanner" class="alert-box alert-box--success hidden" aria-live="polite">
+            <div>
+              <strong class="mono" id="auditSummaryTitle">AUDIT COMPLETE</strong>
+              <div id="auditSummaryText" style="margin-top: 2px; font-weight: 500;"></div>
+            </div>
+          </div>
+
           <div class="table-scroll">
-            <table class="data-table">
+            <table class="audit-table">
               <thead>
                 <tr>
                   <th>#</th>
@@ -548,25 +265,26 @@
               </thead>
               <tbody id="auditTableBody">
                 <tr>
-                  <td colspan="6" class="mono" style="text-align: center; color: var(--muted);">
-                    Click "Run 10-URL Audit" to verify active policy compliance.
+                  <td colspan="6" class="mono" style="text-align: center; color: var(--ink-secondary);">
+                    Click "Run 10-URL Audit" to verify live NextDNS policy compliance.
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </div>
-      </section>
-
-    </div>
+        </section>
+      </div>
+    </section>
   </main>
 
-  <footer class="footer">
-    <span>PRESIDENT UNIVERSITY - STUDYSHIELD NAC ADMIN CONSOLE</span>
-    <span>BACKEND: SUPABASE + NETLIFY FUNCTIONS + NEXTDNS + GATEWAY QOS</span>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>PRESIDENT UNIVERSITY - STUDYSHIELD NAC ADMIN CONSOLE</span>
+      <span class="mono" style="font-size: 0.78rem;">BACKEND: SUPABASE + NETLIFY FUNCTIONS + NEXTDNS + GATEWAY QOS</span>
+    </div>
   </footer>
 
-  <div id="adminToast" class="toast-bar" role="status" aria-live="polite"></div>
+  <div id="adminToast" class="live-toast" role="status" aria-live="polite" data-visible="false"></div>
 
   <script>
     // =========================================================================
@@ -666,7 +384,7 @@
     function updateAdminThemeButtonLabel() {
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
       const btn = document.getElementById("adminThemeToggleBtn");
-      if (btn) btn.textContent = isDark ? "Theme: Dark" : "Theme: Light";
+      if (btn) btn.textContent = isDark ? "Theme: Obsidian" : "Theme: Porcelain";
     }
 
     function toggleAdminTheme() {
@@ -675,7 +393,7 @@
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("studyshield_theme", next); } catch {}
       updateAdminThemeButtonLabel();
-      showAdminToast(next === "dark" ? "Dark theme active" : "Light theme active");
+      showAdminToast(next === "dark" ? "Switched to Obsidian Dark theme" : "Switched to Porcelain Light theme");
       if (adminUnlocked) {
         destroyAnalyticsCharts();
         if (!analyticsCollapsed) updateVisualAnalytics(true);
@@ -686,9 +404,9 @@
       const el = document.getElementById("adminToast");
       if (!el) return;
       el.textContent = message;
-      el.classList.add("open");
+      el.setAttribute("data-visible", "true");
       if (adminToastTimer) clearTimeout(adminToastTimer);
-      adminToastTimer = setTimeout(() => el.classList.remove("open"), 2800);
+      adminToastTimer = setTimeout(() => el.setAttribute("data-visible", "false"), 2800);
     }
 
     function getWibClockParts() {
@@ -714,10 +432,10 @@
         const remMins = Math.ceil((endSec - nowSec) / 60);
         const hrs = Math.floor(remMins / 60);
         const mins = remMins % 60;
-        badge.className = "sys-badge ok";
+        badge.className = "sys-pill ok";
         badge.textContent = `STUDY HOURS ACTIVE (${hrs}h ${mins}m LEFT)`;
       } else {
-        badge.className = "sys-badge warn";
+        badge.className = "sys-pill warn";
         badge.textContent = "OPEN HOURS (STUDY 19:00 WIB)";
       }
     }
@@ -821,7 +539,14 @@
         clearTimeout(noticeAutoHideTimer);
         noticeAutoHideTimer = null;
       }
-      banner.className = `alert-banner ${level}`;
+      const clsMap = {
+        info: "alert-box--info",
+        warn: "alert-box--warning",
+        warning: "alert-box--warning",
+        error: "alert-box--error",
+        success: "alert-box--success"
+      };
+      banner.className = `alert-box ${clsMap[level] || "alert-box--info"}`;
       textEl.textContent = message;
       banner.classList.remove("hidden");
       if (autoHideMs > 0) {
@@ -868,18 +593,18 @@
       if (savedUrl && savedKey && window.supabase) {
         try {
           supabaseClient = window.supabase.createClient(savedUrl, savedKey);
-          badge.textContent = "DB: SUPABASE LIVE CONNECTED";
-          badge.className = "sys-badge ok";
+          badge.textContent = "DB: SUPABASE LIVE";
+          badge.className = "sys-pill ok";
           if (adminUnlocked) refreshAllData();
         } catch {
           supabaseClient = null;
           badge.textContent = "DB: CONNECTION ERROR";
-          badge.className = "sys-badge warn";
+          badge.className = "sys-pill warn";
         }
       } else {
         supabaseClient = null;
-        badge.textContent = "DB: LOCAL DEMO MODE";
-        badge.className = "sys-badge warn";
+        badge.textContent = "DB: OFFLINE";
+        badge.className = "sys-pill warn";
       }
     }
 
@@ -938,7 +663,7 @@
       const btn = document.getElementById("adminSignInBtn");
       err.textContent = "";
       if (!supabaseClient) {
-        err.textContent = "Supabase is not connected.";
+        err.textContent = "Supabase client is not connected.";
         return;
       }
       const email = document.getElementById("adminEmailInput").value.trim();
@@ -1061,10 +786,10 @@
       }
 
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
-      const tickColor = isDark ? "#cbd5e1" : "#4b5563";
+      const tickColor = isDark ? "#CBD5E1" : "#4B5563";
       const gridColor = isDark ? "rgba(203, 213, 225, 0.14)" : "rgba(17, 24, 39, 0.08)";
-      const usedColor = isDark ? "#60a5fa" : "#0f294a";
-      const remColor = isDark ? "#334155" : "#e5e7eb";
+      const usedColor = isDark ? "#60A5FA" : "#1D4ED8";
+      const remColor = isDark ? "#334155" : "#E5E7EB";
 
       const deviceRows = currentDevices.map((d) => {
         const used = Number(Number(d.used_mb || 0).toFixed(1));
@@ -1223,7 +948,7 @@
 
       const catData = {
         labels: catLabels,
-        datasets: [{ data: catCounts, backgroundColor: catColors, borderWidth: 1, borderColor: isDark ? "#161d29" : "#ffffff" }]
+        datasets: [{ data: catCounts, backgroundColor: catColors, borderWidth: 1, borderColor: isDark ? "#14171D" : "#FFFFFF" }]
       };
       if (categoryChart) {
         categoryChart.data = catData;
@@ -1327,13 +1052,16 @@
               }
               customRule.domains = sanitizeDomainList([...customRule.domains, ...newFromNextDns]);
               if (supabaseClient) {
-                const { error: upsertErr } = await supabaseClient.from("policy_rules").upsert({
-                  rule_key: customRule.rule_key,
-                  label: customRule.label,
-                  domains: customRule.domains,
-                  is_blocked: customRule.is_blocked,
-                  updated_at: new Date().toISOString()
-                });
+                const { error: upsertErr } = await supabaseClient.from("policy_rules").upsert(
+                  {
+                    rule_key: customRule.rule_key,
+                    label: customRule.label,
+                    domains: customRule.domains,
+                    is_blocked: customRule.is_blocked,
+                    updated_at: new Date().toISOString()
+                  },
+                  { onConflict: "rule_key" }
+                );
                 if (upsertErr) {
                   showAdminNotice(`Rule sync write warning: ${upsertErr.message}`, "warn");
                 }
@@ -1389,8 +1117,8 @@
       const area = document.getElementById("resetQueueArea");
       if (!area) return;
       area.innerHTML = `
-        <button type="button" class="btn btn-reject" onclick="confirmResetQueue()">Confirm Reset All</button>
-        <button type="button" class="btn btn-outline" onclick="cancelResetQueue()">Cancel</button>
+        <button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="confirmResetQueue()">Confirm Reset All</button>
+        <button type="button" class="tactile-btn tactile-btn--sm" onclick="cancelResetQueue()">Cancel</button>
       `;
       if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
       resetConfirmTimer = setTimeout(cancelResetQueue, 6000);
@@ -1403,7 +1131,7 @@
       }
       const area = document.getElementById("resetQueueArea");
       if (area) {
-        area.innerHTML = `<button type="button" id="resetQueueBtn" class="btn btn-reject" onclick="armResetQueue()">Reset Queue</button>`;
+        area.innerHTML = `<button type="button" id="resetQueueBtn" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="armResetQueue()">Reset Queue</button>`;
       }
     }
 
@@ -1623,7 +1351,8 @@
           if (!badge) continue;
           const rem = new Date(t.expires_at).getTime() - now;
           badge.textContent = formatRemainingTime(rem);
-          badge.classList.toggle("expiring", rem <= 15000);
+          badge.classList.toggle("status-pill--rejected", rem <= 15000);
+          badge.classList.toggle("status-pill--info", rem > 15000);
         }
       }
     }
@@ -1640,7 +1369,7 @@
             .order("created_at", { ascending: false });
           if (error) {
             document.getElementById("ticketsTableBody").innerHTML =
-              `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--red);">Failed to load tickets: ${escapeHtml(error.message)}</td></tr>`;
+              `<div class="alert-box alert-box--error" style="margin-bottom:0;">Failed to load tickets: ${escapeHtml(error.message)}</div>`;
             return false;
           }
           if (Array.isArray(data)) rows = data;
@@ -1687,9 +1416,9 @@
         approveAllBtn.classList.toggle("hidden", pendingCount < 2);
       }
 
-      const tbody = document.getElementById("ticketsTableBody");
+      const container = document.getElementById("ticketsTableBody");
       const activeEl = document.activeElement;
-      if (!force && activeEl && activeEl.tagName === "SELECT" && tbody.contains(activeEl)) {
+      if (!force && activeEl && activeEl.tagName === "SELECT" && container.contains(activeEl)) {
         return;
       }
 
@@ -1711,24 +1440,24 @@
         const emptyMsg = currentTickets.length
           ? "No tickets match the selected filter."
           : "No active or pending student exception tickets.";
-        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">${emptyMsg}</td></tr>`;
+        container.innerHTML = `<div class="alert-box alert-box--info" style="margin-bottom:0;">${emptyMsg}</div>`;
         return;
       }
 
       const now = Date.now();
-      tbody.innerHTML = filteredTickets
+      container.innerHTML = filteredTickets
         .map((t) => {
           const safeId = escapeHtml(t.id);
           const busy = processingIds.has(t.id);
-          let statusBadge = `<span class="tag tag-pending">PENDING</span>`;
-          if (t.status === "approved") statusBadge = `<span class="tag tag-allowed">ACTIVE ACCESS</span>`;
-          if (t.status === "rejected") statusBadge = `<span class="tag tag-blocked">REJECTED</span>`;
+          let statusBadge = `<span class="status-pill status-pill--pending">PENDING</span>`;
+          if (t.status === "approved") statusBadge = `<span class="status-pill status-pill--active">ACTIVE ACCESS</span>`;
+          if (t.status === "rejected") statusBadge = `<span class="status-pill status-pill--rejected">REJECTED</span>`;
 
-          let timerCell = `<span class="mono" style="color:var(--muted);">Awaiting grant</span>`;
+          let timerHtml = "";
           if (t.expires_at) {
             const rem = new Date(t.expires_at).getTime() - now;
-            const isExpiring = rem <= 15000 ? "expiring" : "";
-            timerCell = `<span id="timer-${safeId}" class="timer-pill ${isExpiring}">${formatRemainingTime(rem)}</span>`;
+            const cls = rem <= 15000 ? "status-pill--rejected" : "status-pill--info";
+            timerHtml = `<span id="timer-${safeId}" class="status-pill ${cls} mono">${formatRemainingTime(rem)}</span>`;
           }
 
           const chosenDur = selectedDurations[t.id] || DEFAULT_TICKET_DURATION;
@@ -1738,23 +1467,27 @@
 
           const actions =
             t.status === "pending"
-              ? `<div class="action-group">
-                   <select id="dur-${safeId}" class="duration-select" aria-label="Grant duration" onchange="recordDurationChoice('${safeId}', this.value)" ${busy ? "disabled" : ""}>${opts}</select>
-                   <button type="button" class="btn btn-approve" onclick="handleTicketDecisionById('${safeId}', 'approved')" ${busy ? "disabled" : ""}>Grant Timed Access</button>
-                   <button type="button" class="btn btn-reject" onclick="handleTicketDecisionById('${safeId}', 'rejected')" ${busy ? "disabled" : ""}>Reject</button>
-                 </div>`
-              : `<button type="button" class="btn btn-reject" onclick="expireAndDeleteTicketById('${safeId}')" ${busy ? "disabled" : ""}>Revoke &amp; Delete</button>`;
+              ? `<select id="dur-${safeId}" class="field-select field-input--mono" style="width: auto; min-width: 150px;" aria-label="Grant duration" onchange="recordDurationChoice('${safeId}', this.value)" ${busy ? "disabled" : ""}>${opts}</select>
+                 <button type="button" class="tactile-btn tactile-btn--success tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'approved')" ${busy ? "disabled" : ""}>Grant Timed Access</button>
+                 <button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'rejected')" ${busy ? "disabled" : ""}>Reject</button>`
+              : `<button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="expireAndDeleteTicketById('${safeId}')" ${busy ? "disabled" : ""}>Revoke &amp; Delete</button>`;
 
           return `
-            <tr>
-              <td class="mono">${escapeHtml(t.ticket_code)}</td>
-              <td class="mono">${escapeHtml(t.student_id)}</td>
-              <td class="mono">${escapeHtml(cleanDomain(t.domain) || t.domain)}</td>
-              <td>${escapeHtml(t.reason)}</td>
-              <td>${statusBadge}</td>
-              <td>${timerCell}</td>
-              <td>${actions}</td>
-            </tr>
+            <div class="admin-row">
+              <div class="admin-row-main">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                  <strong class="mono">${escapeHtml(cleanDomain(t.domain) || t.domain)}</strong>
+                  ${statusBadge}
+                  ${timerHtml}
+                </div>
+                <div class="field-hint" style="margin-top:4px;">
+                  <span class="mono">${escapeHtml(t.ticket_code)}</span> | NIM <span class="mono">${escapeHtml(t.student_id)}</span> | ${escapeHtml(t.reason)}
+                </div>
+              </div>
+              <div class="admin-row-controls">
+                ${actions}
+              </div>
+            </div>
           `;
         })
         .join("");
@@ -1900,7 +1633,7 @@
 
         if (error) {
           document.getElementById("devicesTableBody").innerHTML =
-            `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--red);">Failed to load devices: ${escapeHtml(error.message)}</td></tr>`;
+            `<div class="alert-box alert-box--error" style="margin-bottom:0;">Failed to load devices: ${escapeHtml(error.message)}</div>`;
           return false;
         }
 
@@ -1929,10 +1662,10 @@
       const liveAny = currentDevices.some(isDeviceOnline);
       if (liveAny) {
         gwBadge.textContent = "GATEWAY: LIVE ENFORCING";
-        gwBadge.className = "sys-badge ok";
+        gwBadge.className = "sys-pill ok";
       } else {
         gwBadge.textContent = "GATEWAY: STANDBY";
-        gwBadge.className = "sys-badge warn";
+        gwBadge.className = "sys-pill warn";
       }
     }
 
@@ -1951,9 +1684,9 @@
     function renderDevicesTable(force = false) {
       document.getElementById("deviceCountBadge").textContent = `${currentDevices.length} DEVICES`;
       updateGatewayBadge();
-      const tbody = document.getElementById("devicesTableBody");
+      const container = document.getElementById("devicesTableBody");
       const activeEl = document.activeElement;
-      if (!force && activeEl && activeEl.tagName === "SELECT" && tbody.contains(activeEl)) {
+      if (!force && activeEl && activeEl.tagName === "SELECT" && container.contains(activeEl)) {
         return;
       }
 
@@ -1998,7 +1731,7 @@
         const msg = currentDevices.length
           ? "No registered devices match your search or filter."
           : "No registered student devices yet.";
-        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">${msg}</td></tr>`;
+        container.innerHTML = `<div class="alert-box alert-box--info" style="margin-bottom:0;">${msg}</div>`;
         return;
       }
 
@@ -2016,7 +1749,7 @@
         { val: 3072, label: "3 GB (3072 MB)" }
       ];
 
-      tbody.innerHTML = filteredDevices
+      container.innerHTML = filteredDevices
         .map((d) => {
           const safeId = escapeHtml(d.id);
           const used = Number(d.used_mb || 0);
@@ -2033,60 +1766,61 @@
           else if (tetherBlocked) liveSpeedLabel = "0 Mbps (Tether Blocked)";
           else if (overQuota) liveSpeedLabel = "0.5 Mbps THROTTLED";
 
-          let statusBadge = `<span class="tag tag-pending">PENDING</span>`;
-          if (d.status === "blocked") statusBadge = `<span class="tag tag-blocked">BLOCKED</span>`;
-          else if (tetherBlocked) statusBadge = `<span class="tag tag-blocked">TETHER BLOCKED</span>`;
-          else if (d.status === "approved" && overQuota) statusBadge = `<span class="tag tag-blocked">THROTTLED (0.5M)</span>`;
-          else if (d.status === "approved") statusBadge = `<span class="tag tag-allowed">APPROVED</span>`;
-          if (d.tether_suspected) {
-            statusBadge += `<br/><span class="tag tag-pending" style="margin-top:3px;" title="Packets from this IP show a decremented TTL, indicating a tethered device behind it">TETHER SUSPECTED</span>`;
-          }
+          let statusBadge = `<span class="status-pill status-pill--pending">PENDING</span>`;
+          if (d.status === "blocked") statusBadge = `<span class="status-pill status-pill--rejected">BLOCKED</span>`;
+          else if (tetherBlocked) statusBadge = `<span class="status-pill status-pill--rejected">TETHER BLOCKED</span>`;
+          else if (d.status === "approved" && overQuota) statusBadge = `<span class="status-pill status-pill--rejected">THROTTLED (0.5M)</span>`;
+          else if (d.status === "approved") statusBadge = `<span class="status-pill status-pill--active">APPROVED</span>`;
+          const tetherTag = d.tether_suspected
+            ? `<span class="status-pill status-pill--pending" title="Packets from this IP show a decremented TTL, indicating a tethered device behind it">TETHER SUSPECTED</span>`
+            : "";
 
           const speedOpts = buildNumericOptions(speedPresets, Number(d.speed_limit_mbps || 5), "Mbps");
           const quotaOpts = buildNumericOptions(quotaPresets, quota, "MB");
           const confirmingDel = pendingDeleteDeviceId === String(d.id);
 
           const actionControls = confirmingDel
-            ? `<div class="inline-confirm">
-                 <button type="button" class="btn btn-reject" onclick="confirmDeleteDevice('${safeId}')">Confirm</button>
-                 <button type="button" class="btn btn-outline" onclick="cancelDeleteDevice()">Cancel</button>
-               </div>`
-            : `<div class="action-group">
-                 ${
-                   d.status !== "approved"
-                     ? `<button type="button" class="btn btn-approve" onclick="setDeviceStatus('${safeId}', 'approved')">Approve</button>`
-                     : `<button type="button" class="btn btn-reject" onclick="setDeviceStatus('${safeId}', 'blocked')">Block</button>`
-                 }
-                 <button type="button" class="btn btn-outline" onclick="resetDeviceQuota('${safeId}')" title="Reset data counter to 0 MB">Reset MB</button>
-                 <button type="button" class="btn btn-outline btn-icon" aria-label="Delete ${escapeHtml(d.device_name)}" title="Delete registered device" onclick="requestDeleteDevice('${safeId}')">&times;</button>
-               </div>`;
+            ? `<button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="confirmDeleteDevice('${safeId}')">Confirm Delete</button>
+               <button type="button" class="tactile-btn tactile-btn--sm" onclick="cancelDeleteDevice()">Cancel</button>`
+            : `${
+                d.status !== "approved"
+                  ? `<button type="button" class="tactile-btn tactile-btn--success tactile-btn--sm" onclick="setDeviceStatus('${safeId}', 'approved')">Approve</button>`
+                  : `<button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="setDeviceStatus('${safeId}', 'blocked')">Block</button>`
+              }
+              <button type="button" class="tactile-btn tactile-btn--sm" onclick="resetDeviceQuota('${safeId}')" title="Reset data counter to 0 MB">Reset MB</button>
+              <button type="button" class="tactile-btn tactile-btn--sm" aria-label="Delete ${escapeHtml(d.device_name)}" title="Delete registered device" onclick="requestDeleteDevice('${safeId}')">Delete</button>`;
 
           return `
-            <tr>
-              <td class="mono">${escapeHtml(d.student_id)}</td>
-              <td><strong>${escapeHtml(d.device_name)}</strong></td>
-              <td class="mono">
-                ${escapeHtml(d.mac_address)}<br/>
-                <span style="color:${online ? "var(--green)" : "var(--muted)"}; font-size:11px; font-weight:${online ? "700" : "400"};">
-                  ${online ? `ONLINE | ${escapeHtml(d.last_ip)}` : `IP: ${escapeHtml(d.last_ip || "Offline")}`}
-                </span>
-              </td>
-              <td>${statusBadge}</td>
-              <td>
-                <select class="duration-select" aria-label="Speed cap for ${escapeHtml(d.device_name)}" onchange="updateDeviceQos('${safeId}', 'speed', this.value)">${speedOpts}</select>
-                <div class="mono" style="font-size:10.5px; color:${effMbps <= 0.5 ? "var(--red)" : "var(--muted)"}; margin-top:2px;">Active: ${liveSpeedLabel}</div>
-                <select class="duration-select" style="margin-top:4px;" aria-label="Tethering policy for ${escapeHtml(d.device_name)}" title="Action when a tethered device is detected behind this IP" onchange="updateDeviceQos('${safeId}', 'tether', this.value)">
-                  <option value="allow" ${d.tether_policy !== "block" ? "selected" : ""}>Tether: Allow (shared)</option>
-                  <option value="block" ${d.tether_policy === "block" ? "selected" : ""}>Tether: Block device</option>
+            <div class="admin-row">
+              <div class="admin-row-main">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                  <strong>${escapeHtml(d.device_name)}</strong>
+                  ${statusBadge}
+                  ${tetherTag}
+                </div>
+                <div class="field-hint mono" style="margin-top:4px;">
+                  NIM ${escapeHtml(d.student_id)} | ${escapeHtml(d.mac_address)} |
+                  <span style="color:${online ? "var(--status-green-bg)" : "var(--ink-secondary)"}; font-weight:${online ? "700" : "500"};">
+                    ${online ? `ONLINE (${escapeHtml(d.last_ip)})` : `IP: ${escapeHtml(d.last_ip || "Offline")}`}
+                  </span>
+                </div>
+                <div class="mono" style="font-size:0.8rem; font-weight:600; color:${effMbps <= 0.5 ? "var(--status-red-solid)" : "var(--ink-secondary)"}; margin-top:4px;">
+                  Active: ${liveSpeedLabel} | Usage: ${used.toFixed(1)} / ${quota} MB (${pct}%)
+                </div>
+                <div class="quota-track" style="max-width:340px;">
+                  <div class="quota-fill ${overQuota ? "quota-fill--throttled" : ""}" style="width:${pct}%;"></div>
+                </div>
+              </div>
+              <div class="admin-row-controls">
+                <select class="field-select field-input--mono" style="width:auto; min-width:148px;" aria-label="Speed cap for ${escapeHtml(d.device_name)}" onchange="updateDeviceQos('${safeId}', 'speed', this.value)">${speedOpts}</select>
+                <select class="field-select field-input--mono" style="width:auto; min-width:136px;" aria-label="Daily quota for ${escapeHtml(d.device_name)}" onchange="updateDeviceQos('${safeId}', 'quota', this.value)">${quotaOpts}</select>
+                <select class="field-select field-input--mono" style="width:auto; min-width:154px;" aria-label="Tethering policy for ${escapeHtml(d.device_name)}" title="Action when a tethered device is detected behind this IP" onchange="updateDeviceQos('${safeId}', 'tether', this.value)">
+                  <option value="allow" ${d.tether_policy !== "block" ? "selected" : ""}>Tether: Allow</option>
+                  <option value="block" ${d.tether_policy === "block" ? "selected" : ""}>Tether: Block</option>
                 </select>
-              </td>
-              <td style="min-width: 155px;">
-                <select class="duration-select" style="margin-bottom:4px;" aria-label="Daily quota for ${escapeHtml(d.device_name)}" onchange="updateDeviceQos('${safeId}', 'quota', this.value)">${quotaOpts}</select>
-                <div class="mono" style="font-size:11px;">${used.toFixed(1)} / ${quota} MB (${pct}%)</div>
-                <div class="mini-bar"><div class="mini-bar-fill ${overQuota ? "over" : ""}" style="width:${pct}%;"></div></div>
-              </td>
-              <td>${actionControls}</td>
-            </tr>
+                ${actionControls}
+              </div>
+            </div>
           `;
         })
         .join("");
@@ -2252,9 +1986,9 @@
     // 8. PANEL 3: ACTIVE DNS CATEGORY RULES & LIVE DOMAIN EDITOR
     // =========================================================================
     function renderRulesTable(force = false) {
-      const tbody = document.getElementById("rulesTableBody");
+      const container = document.getElementById("rulesTableBody");
       const activeEl = document.activeElement;
-      if (!force && activeEl && activeEl.tagName === "INPUT" && tbody.contains(activeEl)) {
+      if (!force && activeEl && activeEl.tagName === "INPUT" && container.contains(activeEl)) {
         return;
       }
 
@@ -2269,34 +2003,34 @@
       }
       lastRulesSnapshot = snap;
 
-      tbody.innerHTML = sorted
+      container.innerHTML = sorted
         .map((r) => {
           const safeKey = escapeHtml(r.rule_key);
           const isLocked = r.rule_key === "phishing";
           const domains = sanitizeDomainList(r.domains);
           const tempAllowed = domains.filter((d) => activeExceptions.has(d));
           const badge = r.is_blocked
-            ? `<span class="tag tag-blocked">ENFORCED (BLOCKED)</span>`
-            : `<span class="tag tag-allowed">SUSPENDED (OPEN)</span>`;
+            ? `<span class="status-pill status-pill--blocked">ENFORCED (BLOCKED)</span>`
+            : `<span class="status-pill status-pill--active">SUSPENDED (OPEN)</span>`;
 
           const chipsHtml = domains.length
-            ? `<div class="domain-chip-list">
+            ? `<div class="rule-domain-chips">
                  ${domains
                    .map((d) => {
                      const safeD = escapeHtml(d);
                      return isLocked
-                       ? `<span class="domain-chip">${safeD}</span>`
-                       : `<span class="domain-chip">${safeD}<button type="button" class="domain-chip-del" data-remove-rule="${safeKey}" data-remove-domain="${safeD}" aria-label="Remove ${safeD} from ${escapeHtml(r.label)}">&times;</button></span>`;
+                       ? `<span class="rule-domain-pill rule-domain-pill--locked">${safeD}</span>`
+                       : `<span class="rule-domain-pill">${safeD}<button type="button" class="rule-domain-del" data-remove-rule="${safeKey}" data-remove-domain="${safeD}" aria-label="Remove ${safeD} from ${escapeHtml(r.label)}">&times;</button></span>`;
                    })
                    .join("")}
                </div>`
-            : `<div class="mono" style="color:var(--muted); margin-bottom:6px;">(no domains configured)</div>`;
+            : `<div class="field-hint mono" style="margin-top:6px;">(no domains configured)</div>`;
 
           const addFormHtml = isLocked
             ? ""
-            : `<form class="domain-add-form" data-rule-key="${safeKey}">
-                 <input type="text" id="ruleAddInput-${safeKey}" placeholder="Add domain (e.g. twitch.tv)" aria-label="Add domain to ${escapeHtml(r.label)}" />
-                 <button type="submit" class="btn btn-outline">Add</button>
+            : `<form class="rule-add-form" data-rule-key="${safeKey}">
+                 <input type="text" id="ruleAddInput-${safeKey}" class="field-input field-input--mono rule-add-input" placeholder="Add domain (e.g. twitch.tv)" aria-label="Add domain to ${escapeHtml(r.label)}" />
+                 <button type="submit" class="tactile-btn tactile-btn--sm">Add</button>
                </form>`;
 
           const noteHtml =
@@ -2305,16 +2039,24 @@
               : "";
 
           const actionBtnHtml = isLocked
-            ? `<button type="button" class="btn btn-outline" disabled>Locked Security Feed</button>`
-            : `<button type="button" class="btn btn-outline" data-toggle-rule="${safeKey}">${r.is_blocked ? "Suspend Rule" : "Enforce Block"}</button>`;
+            ? `<button type="button" class="tactile-btn tactile-btn--sm" disabled>Locked Security Feed</button>`
+            : `<button type="button" class="tactile-btn tactile-btn--sm" data-toggle-rule="${safeKey}">${r.is_blocked ? "Suspend Rule" : "Enforce Block"}</button>`;
 
           return `
-            <tr>
-              <td><strong>${escapeHtml(r.label)}</strong></td>
-              <td>${chipsHtml}${addFormHtml}${noteHtml}</td>
-              <td>${badge}</td>
-              <td>${actionBtnHtml}</td>
-            </tr>
+            <div class="admin-row">
+              <div class="admin-row-main">
+                <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
+                  <strong>${escapeHtml(r.label)}</strong>
+                  ${badge}
+                </div>
+                ${chipsHtml}
+                ${addFormHtml}
+                ${noteHtml}
+              </div>
+              <div class="admin-row-controls">
+                ${actionBtnHtml}
+              </div>
+            </div>
           `;
         })
         .join("");
@@ -2543,7 +2285,7 @@
 
       auditBtn.disabled = true;
       auditBtn.textContent = "Auditing...";
-      tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--muted);">Querying live NextDNS denylist &amp; allowlist...</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--ink-secondary);">Querying live NextDNS denylist &amp; allowlist...</td></tr>`;
 
       let nd = null;
       try {
@@ -2558,8 +2300,8 @@
 
       if (!nd || !nd.ok) {
         const errMsg = (nd && nd.error) || "Unknown error";
-        tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--red);">Live NextDNS audit failed: ${escapeHtml(errMsg)}</td></tr>`;
-        banner.className = "notice-bar error";
+        tbody.innerHTML = `<tr><td colspan="6" class="mono" style="text-align:center; color:var(--status-red-solid);">Live NextDNS audit failed: ${escapeHtml(errMsg)}</td></tr>`;
+        banner.className = "alert-box alert-box--error";
         titleEl.textContent = "LIVE NEXTDNS AUDIT FAILED";
         textEl.textContent = `Executed at ${formatWibTimeOnly()} | Error: ${errMsg}`;
         banner.classList.remove("hidden");
@@ -2601,10 +2343,10 @@
           if (ok) pass += 1;
 
           const statusHtml = hasTempException && item.expected
-            ? `<span class="tag tag-info">EXEMPT (TIMED)</span>`
-            : `<span class="mono" style="color:${ok ? "var(--green)" : "var(--red)"}; font-weight:700;">${ok ? "PASS" : "FAIL"}</span>`;
+            ? `<span class="status-pill status-pill--info">EXEMPT (TIMED)</span>`
+            : `<span class="mono" style="color:${ok ? "var(--status-green-bg)" : "var(--status-red-solid)"}; font-weight:700;">${ok ? "PASS" : "FAIL"}</span>`;
 
-          const resultBadgeClass = hasTempException ? "tag-info" : blocked ? "tag-blocked" : "tag-allowed";
+          const resultBadgeClass = hasTempException ? "status-pill--info" : blocked ? "status-pill--blocked" : "status-pill--active";
 
           return `
             <tr>
@@ -2612,7 +2354,7 @@
               <td class="mono">${escapeHtml(item.domain)}</td>
               <td>${escapeHtml(item.cat)}</td>
               <td class="mono">${item.expected ? "HTTP 403 BLOCKED" : "HTTP 200 ALLOWED"}</td>
-              <td><span class="tag ${resultBadgeClass}">${sourceLabel}</span></td>
+              <td><span class="status-pill ${resultBadgeClass}">${sourceLabel}</span></td>
               <td>${statusHtml}</td>
             </tr>
           `;
@@ -2624,7 +2366,7 @@
         ? ` | ${tempExceptionCount} active timed student exception${tempExceptionCount === 1 ? "" : "s"}`
         : "";
 
-      banner.className = pass === suite.length ? "notice-bar" : "notice-bar warn";
+      banner.className = pass === suite.length ? "alert-box alert-box--success" : "alert-box alert-box--warning";
       banner.classList.remove("hidden");
       titleEl.textContent = `LIVE NEXTDNS AUDIT COMPLETE - ${pass}/10 POLICIES VERIFIED (${pct}% COMPLIANCE)`;
       textEl.textContent =
@@ -2632,7 +2374,7 @@
     }
 
     // =========================================================================
-    // 10. INITIALIZATION
+    // 10. INITIALIZATION & DELEGATED RULE HANDLERS
     // =========================================================================
     document.getElementById("rulesTableBody").addEventListener("click", (ev) => {
       const delBtn = ev.target.closest("[data-remove-rule]");
@@ -2647,7 +2389,7 @@
     });
 
     document.getElementById("rulesTableBody").addEventListener("submit", (ev) => {
-      const form = ev.target.closest(".domain-add-form");
+      const form = ev.target.closest(".rule-add-form");
       if (!form) return;
       addDomainToRule(ev, form.getAttribute("data-rule-key"));
     });
