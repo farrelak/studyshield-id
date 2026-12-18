@@ -27,6 +27,7 @@ import ipaddress
 import json
 import os
 import random
+import re
 import signal
 import socket
 import struct
@@ -35,6 +36,8 @@ import threading
 import time
 
 PORTAL_DEFAULT_URL = "https://studyshield-id.netlify.app"
+UNFILTERED_DNS_SERVERS = ("1.1.1.1", "8.8.8.8")
+TYPO_SCHEME_PREFIX_RE = re.compile(r"^https?\.(?=[a-z0-9-]+\.[a-z]{2,})", re.IGNORECASE)
 
 CAPTIVE_PROBE_HOSTS = {
     "captive.apple.com",
@@ -74,7 +77,14 @@ COMPANION_DOMAINS = {
         "ibyteimg.com",
         "musical.ly",
     ],
-    "netflix.com": ["nflxvideo.net", "nflxso.net", "nflxext.com", "nflximg.net"],
+    "netflix.com": [
+        "netflix.net",
+        "nflxvideo.net",
+        "nflxso.net",
+        "nflxext.com",
+        "nflximg.net",
+        "nflximg.com",
+    ],
     "youtube.com": ["youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com", "youtubei.googleapis.com"],
     "instagram.com": ["cdninstagram.com"],
     "facebook.com": ["fbcdn.net", "fbsbx.com", "m.me"],
@@ -105,10 +115,28 @@ def clean_host(raw: str) -> str:
         s = s[7:]
     elif s.startswith("https://"):
         s = s[8:]
+    s = TYPO_SCHEME_PREFIX_RE.sub("", s)
     if s.startswith("www."):
         s = s[4:]
-    s = s.split("/", 1)[0].split(":", 1)[0].rstrip(".").strip()
+    for sep in ("/", "?", "#"):
+        if sep in s:
+            s = s.split(sep, 1)[0]
+    s = s.split(":", 1)[0].rstrip(".").strip()
     return s
+
+
+def get_canonical_service_domain(hostname: str) -> str:
+    host = clean_host(hostname)
+    if not host:
+        return ""
+    for primary in COMPANION_DOMAINS:
+        if host == primary or host.endswith("." + primary):
+            return primary
+    for primary, companions in COMPANION_DOMAINS.items():
+        for comp in companions:
+            if host == comp or host.endswith("." + comp):
+                return primary
+    return host
 
 
 def expand_with_companions(domains) -> set:
@@ -251,6 +279,34 @@ def build_dns_nxdomain_reply(query_buf: bytes, parsed: dict) -> bytes:
     question = query_buf[12 : parsed["question_end"]]
     header = struct.pack("!HHHHHH", parsed["id"], 0x8183, 1, 0, 0, 0)
     return header + question
+
+
+def rebuild_dns_query_from_reply(reply_buf: bytes, parsed: dict) -> bytes:
+    question = reply_buf[12 : parsed["question_end"]]
+    header = struct.pack("!HHHHHH", parsed["id"], 0x0100, 1, 0, 0, 0)
+    return header + question
+
+
+def resolve_unfiltered_dns(query_buf: bytes, parsed: dict, servers=UNFILTERED_DNS_SERVERS, timeout: float = 1.5, max_ttl: int = 5):
+    """Forward a raw DNS query directly to unfiltered public DNS (1.1.1.1 / 8.8.8.8), bypassing Windows ICS/NextDNS lag."""
+    for server_ip in servers:
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.settimeout(timeout)
+            sock.sendto(query_buf, (server_ip, 53))
+            reply, _ = sock.recvfrom(4096)
+            if reply and len(reply) >= 12 and struct.unpack("!H", reply[:2])[0] == parsed["id"]:
+                return clamp_dns_ttls(reply, parsed["question_end"], max_ttl=max_ttl)
+        except Exception:
+            continue
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+    return None
 
 
 def ones_complement_checksum(data: bytes) -> int:
@@ -413,7 +469,9 @@ def build_tcp_http_302_for_sender(parsed_tcp: dict, location_url: str):
     http_resp = (
         f"HTTP/1.1 302 Found\r\n"
         f"Location: {location_url}\r\n"
-        f"Cache-Control: no-store, no-cache, must-revalidate\r\n"
+        f"Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+        f"Pragma: no-cache\r\n"
+        f"Expires: 0\r\n"
         f"Connection: close\r\n"
         f"Content-Length: 0\r\n\r\n"
     ).encode("utf-8")
@@ -532,19 +590,34 @@ class PolicyState:
         raw_ip_mac = data.get("ipToMac") or {}
         ip_mac_map = {str(k).strip(): str(v).strip() for k, v in raw_ip_mac.items() if k and v}
         with self.lock:
+            old_allowed = set(self.allowed_domains)
+            new_blocked = expand_with_companions(data.get("blockedDomains") or [])
+            new_allowed = expand_with_companions(data.get("allowedDomains") or [])
+            newly_allowed = new_allowed - old_allowed
+
             self.gateway_ip = gw
             self.portal_url = str(data.get("portalUrl") or PORTAL_DEFAULT_URL).rstrip("/")
             self.port80_listening = bool(data.get("port80Listening", True))
             self.dns_only = bool(data.get("dnsOnly", False))
             self.approved_ips = set(str(x).strip() for x in (data.get("approvedIps") or []) if x)
             self.ip_to_mac = ip_mac_map
-            self.blocked_domains = expand_with_companions(data.get("blockedDomains") or [])
-            self.allowed_domains = expand_with_companions(data.get("allowedDomains") or [])
+            self.blocked_domains = new_blocked
+            self.allowed_domains = new_allowed
             self.wg_exact_ips = wg_exact
             self.wg_networks = wg_nets
             doh = data.get("dohBlockIps")
             if isinstance(doh, list) and doh:
                 self.doh_block_ips = set(str(x).strip() for x in doh if x)
+
+            # Purge cached IP->domain mappings for any newly unblocked domains (e.g. Netflix + CDNs)
+            # so stale entries never RST subsequent TCP SYNs on shared or previously blocked IPs!
+            if newly_allowed and self.ip_to_domains:
+                stale_ips = []
+                for ip, doms in list(self.ip_to_domains.items()):
+                    if any(matches_domain_set(d, newly_allowed) for d in doms):
+                        stale_ips.append(ip)
+                for ip in stale_ips:
+                    self.ip_to_domains.pop(ip, None)
 
     def reload_if_changed(self):
         if not self.state_path or not os.path.exists(self.state_path):
@@ -572,19 +645,25 @@ class PolicyState:
             return
         if host in WALLED_GARDEN_HOSTS or matches_domain_set(host, WALLED_GARDEN_HOSTS):
             for ip in ips:
-                self.add_dynamic_wg_ip(ip)
+                if ip and ip not in ("0.0.0.0", "127.0.0.1"):
+                    self.add_dynamic_wg_ip(ip)
             return
         with self.lock:
             if len(self.ip_to_domains) > 4096:
                 self.ip_to_domains.clear()
+            blocked = self.is_domain_blocked(host)
             for ip in ips:
-                if not ip or ip == self.gateway_ip:
+                if not ip or ip in (self.gateway_ip, "0.0.0.0", "127.0.0.1"):
                     continue
-                bucket = self.ip_to_domains.get(ip)
-                if bucket is None:
-                    self.ip_to_domains[ip] = {host}
+                if blocked:
+                    bucket = self.ip_to_domains.get(ip)
+                    if bucket is None:
+                        self.ip_to_domains[ip] = {host}
+                    else:
+                        bucket.add(host)
                 else:
-                    bucket.add(host)
+                    # Self-heal shared anycast/AWS CDN IPs when an allowed domain resolves to them
+                    self.ip_to_domains[ip] = {host}
 
     def record_live_sni(self, ip: str, sni_host: str) -> bool:
         """Records TLS SNI for ip and returns True if sni_host is currently blocked."""
@@ -623,6 +702,12 @@ class PolicyState:
         with self.lock:
             return self.dns_only or (client_ip in self.approved_ips)
 
+    def is_domain_explicitly_allowed(self, qname: str) -> bool:
+        with self.lock:
+            if matches_domain_set(qname, WALLED_GARDEN_HOSTS):
+                return True
+            return matches_domain_set(qname, self.allowed_domains)
+
     def is_domain_blocked(self, qname: str) -> bool:
         with self.lock:
             if matches_domain_set(qname, WALLED_GARDEN_HOSTS):
@@ -640,6 +725,9 @@ class PolicyState:
             domains = self.ip_to_domains.get(remote_ip)
             if not domains:
                 return False
+            # Never RST TCP SYN on a shared CDN IP if any recorded domain on that IP is explicitly allowed!
+            if any(self.is_domain_explicitly_allowed(d) for d in domains):
+                return False
             return any(self.is_domain_blocked(d) for d in domains)
 
     def build_captive_url(self, client_ip: str) -> str:
@@ -650,7 +738,7 @@ class PolicyState:
             return f"{base}?tab=mac&captive=1{mac_q}"
 
     def build_block_portal_url(self, domain: str) -> str:
-        cleaned = clean_host(domain) or domain
+        cleaned = get_canonical_service_domain(domain) or clean_host(domain) or domain
         with self.lock:
             return f"{self.portal_url}/?domain={cleaned}"
 
@@ -674,6 +762,10 @@ def decide_dns_action(client_ip: str, qname: str, state: PolicyState, qtype: int
     # Suppress SVCB / HTTPS RR (types 64 & 65) so phones don't cache QUIC h3 / ECH hints
     if qtype in (64, 65):
         return "empty_noerror"
+    # Explicitly allowed domains (active unblocks like Netflix + CDNs, suspended rules)
+    # bypass Windows ICS (stale 127.0.0.1 hosts cache) and NextDNS (15s 0.0.0.0 lag)!
+    if state.is_domain_explicitly_allowed(q):
+        return "resolve_unfiltered"
     return "pass"
 
 
@@ -724,7 +816,7 @@ def decide_forward_action(
             return "rst" if proto == "tcp" else "drop"
         if proto == "udp" and dst_port == 53 and payload:
             parsed = parse_dns_query(payload)
-            if parsed and decide_dns_action(client_ip, parsed["qname"], state, parsed["qtype"]) not in ("pass",):
+            if parsed and decide_dns_action(client_ip, parsed["qname"], state, parsed["qtype"]) not in ("pass", "resolve_unfiltered"):
                 return "drop"
         if proto == "tcp" and dst_port == 53:
             return "rst"
@@ -809,9 +901,61 @@ def run_self_test():
         "allowedDomains": ["tiktok.com", "studyshield-id.netlify.app"],
         "walledGardenIps": ["192.168.137.1"],
     })
-    assert decide_dns_action("192.168.137.99", "api16.tiktokv.com", state) == "pass"
+    assert decide_dns_action("192.168.137.99", "api16.tiktokv.com", state) == "resolve_unfiltered"
+    assert state.is_ip_currently_blocked("23.51.224.85") is False, "Unblocking tiktok.com must clear cached IP block"
     assert decide_forward_action("192.168.137.99", "23.51.224.85", "tcp", 443, ch_tiktok, state) == "allow"
-    # Revoke ticket!
+
+    # Full Netflix block -> unblock -> CDN access + shared-IP unblock -> re-block lifecycle!
+    ch_netflix = build_test_tls_client_hello("www.netflix.com")
+    ch_nflxext = build_test_tls_client_hello("assets.nflxext.com")
+    ch_nflximg = build_test_tls_client_hello("cdn-0.nflximg.com")
+    assert decide_dns_action("192.168.137.99", "www.netflix.com", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "assets.nflxext.com", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "codex.nflxext.com", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "cdn-0.nflximg.com", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "ipv4-c001.nflxvideo.net", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "occ-0.nflxso.net", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "edge.netflix.net", state) == "sinkhole_block"
+    assert decide_forward_action("192.168.137.99", "3.230.129.93", "tcp", 443, ch_netflix, state) == "rst"
+    assert decide_forward_action("192.168.137.99", "207.45.72.215", "tcp", 443, ch_nflximg, state) == "rst"
+    assert state.is_ip_currently_blocked("3.230.129.93") is True
+    assert state.is_ip_currently_blocked("207.45.72.215") is True
+    assert state.build_block_portal_url("assets.nflxext.com") == "https://studyshield-id.netlify.app/?domain=netflix.com"
+    assert clean_host("https.tiktok.com") == "tiktok.com"
+
+    # Unblock netflix.com -> ALL Netflix & CDN domains switch to resolve_unfiltered and clear cached IP blocks!
+    state.load_dict({
+        "hotspotGatewayIp": "192.168.137.1",
+        "dnsOnly": False,
+        "approvedIps": ["192.168.137.99"],
+        "blockedDomains": ["tiktok.com", "netflix.com"],
+        "allowedDomains": ["netflix.com", "studyshield-id.netlify.app"],
+        "walledGardenIps": ["192.168.137.1"],
+    })
+    for nf_host in [
+        "netflix.com",
+        "www.netflix.com",
+        "assets.nflxext.com",
+        "codex.nflxext.com",
+        "cdn-0.nflximg.com",
+        "ipv4-c001.nflxvideo.net",
+        "occ-0.nflxso.net",
+        "edge.netflix.net",
+    ]:
+        assert decide_dns_action("192.168.137.99", nf_host, state) == "resolve_unfiltered", f"{nf_host} must resolve unfiltered when unblocked"
+    assert state.is_ip_currently_blocked("3.230.129.93") is False, "Cached Netflix IP must be cleared on unblock"
+    assert state.is_ip_currently_blocked("207.45.72.215") is False, "Cached nflximg IP must be cleared on unblock"
+    # Even TCP SYN (empty payload) and TLS ClientHello to previously blocked Netflix/CDN IPs must be allowed!
+    assert decide_forward_action("192.168.137.99", "3.230.129.93", "tcp", 443, b"", state) == "allow"
+    assert decide_forward_action("192.168.137.99", "3.230.129.93", "tcp", 443, ch_netflix, state) == "allow"
+    assert decide_forward_action("192.168.137.99", "207.45.72.215", "tcp", 443, ch_nflxext, state) == "allow"
+    # Shared CDN IP safety: even if a blocked domain also maps to a shared AWS IP, an allowed domain on that IP prevents false TCP SYN RST
+    state.record_dns_ips("tiktok.com", ["34.208.235.84"])
+    state.record_dns_ips("api-global.netflix.com", ["34.208.235.84"])
+    assert state.is_ip_currently_blocked("34.208.235.84") is False
+    assert decide_forward_action("192.168.137.99", "34.208.235.84", "tcp", 443, b"", state) == "allow"
+
+    # Re-block / revoke ticket! -> Netflix & TikTok streams immediately cut off
     state.load_dict({
         "hotspotGatewayIp": "192.168.137.1",
         "dnsOnly": False,
@@ -820,7 +964,10 @@ def run_self_test():
         "allowedDomains": ["studyshield-id.netlify.app"],
         "walledGardenIps": ["192.168.137.1"],
     })
-    assert decide_forward_action("23.51.224.85", "192.168.137.99", "tcp", 55123, b"video-chunk", state) == "rst_inbound"
+    assert decide_dns_action("192.168.137.99", "www.netflix.com", state) == "sinkhole_block"
+    assert decide_dns_action("192.168.137.99", "assets.nflxext.com", state) == "sinkhole_block"
+    assert decide_forward_action("3.230.129.93", "192.168.137.99", "tcp", 55123, b"netflix-chunk", state) == "rst_inbound"
+    assert decide_forward_action("192.168.137.99", "3.230.129.93", "tcp", 443, ch_netflix, state) == "rst"
 
     # HTTP Host redirect on cached external IPs for both unapproved clients and blocked domains
     http_get_blocked = b"GET / HTTP/1.1\r\nHost: www.netflix.com\r\nUser-Agent: Mozilla/5.0\r\n\r\n"
@@ -937,9 +1084,37 @@ def main():
                         parsed = parse_dns_query(payload)
                         if parsed and parsed["qname"]:
                             ips = extract_ipv4_answers(payload, parsed["question_end"])
+                            qname = parsed["qname"]
+                            is_wg = qname in WALLED_GARDEN_HOSTS or matches_domain_set(qname, WALLED_GARDEN_HOSTS)
+                            # If Windows ICS returned stale 127.0.0.1 (from Windows hosts) or NextDNS 0.0.0.0
+                            # for a non-blocked, non-captive domain, replace with a clean unfiltered answer!
+                            if (
+                                ips
+                                and not is_wg
+                                and qname not in CAPTIVE_PROBE_HOSTS
+                                and not state.is_domain_blocked(qname)
+                                and any(ip in ("0.0.0.0", "127.0.0.1") for ip in ips)
+                            ):
+                                clean_q = rebuild_dns_query_from_reply(payload, parsed)
+                                clean_rep = resolve_unfiltered_dns(clean_q, parsed, max_ttl=5)
+                                if clean_rep:
+                                    clean_ips = extract_ipv4_answers(clean_rep, parsed["question_end"])
+                                    if clean_ips:
+                                        state.record_dns_ips(qname, clean_ips)
+                                    raw_fixed = build_ipv4_udp_packet(
+                                        packet.src_addr,
+                                        packet.dst_addr,
+                                        packet.src_port,
+                                        packet.dst_port,
+                                        clean_rep,
+                                    )
+                                    out_pkt = pydivert.Packet(raw_fixed, packet.interface, pydivert.Direction.OUTBOUND)
+                                    with net_send_lock:
+                                        w.send(out_pkt, recalculate_checksum=True)
+                                    continue
                             if ips:
-                                state.record_dns_ips(parsed["qname"], ips)
-                            if not (parsed["qname"] in WALLED_GARDEN_HOSTS or matches_domain_set(parsed["qname"], WALLED_GARDEN_HOSTS)):
+                                state.record_dns_ips(qname, ips)
+                            if not is_wg:
                                 clamped = clamp_dns_ttls(payload, parsed["question_end"], max_ttl=5)
                                 if clamped is not payload:
                                     raw_clamped = build_ipv4_udp_packet(
@@ -966,6 +1141,27 @@ def main():
 
                     action = decide_dns_action(packet.src_addr, parsed["qname"], state, parsed["qtype"])
                     if action == "pass":
+                        with net_send_lock:
+                            w.send(packet, recalculate_checksum=False)
+                        continue
+
+                    if action == "resolve_unfiltered":
+                        dns_reply = resolve_unfiltered_dns(payload, parsed, max_ttl=5)
+                        if dns_reply:
+                            resolved_ips = extract_ipv4_answers(dns_reply, parsed["question_end"])
+                            if resolved_ips:
+                                state.record_dns_ips(parsed["qname"], resolved_ips)
+                            raw_reply = build_ipv4_udp_packet(
+                                state.gateway_ip,
+                                packet.src_addr,
+                                53,
+                                packet.src_port,
+                                dns_reply,
+                            )
+                            reply_pkt = pydivert.Packet(raw_reply, packet.interface, pydivert.Direction.OUTBOUND)
+                            with net_send_lock:
+                                w.send(reply_pkt, recalculate_checksum=True)
+                            continue
                         with net_send_lock:
                             w.send(packet, recalculate_checksum=False)
                         continue
