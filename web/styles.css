@@ -261,6 +261,43 @@ button:disabled, select:disabled, input:disabled, textarea:disabled {
   transform: translateY(1.5px) scale(0.975);
 }
 
+@media (max-width: 768px) {
+  .site-header {
+    position: static;
+  }
+  .header-inner {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .brand-cluster {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .header-pill {
+    font-size: 0.72rem;
+    padding: 4px 8px;
+  }
+  .header-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .mode-nav {
+    flex: 1 1 auto;
+  }
+  .mode-btn {
+    flex: 1 1 0;
+    padding: 0 10px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+  .header-controls .tactile-btn--sm {
+    padding: 0 12px;
+    font-size: 0.82rem;
+    white-space: nowrap;
+  }
+}
+
 .tactile-btn {
   min-height: 44px;
   min-width: 44px;
@@ -1630,6 +1667,11 @@ button:disabled, select:disabled, input:disabled, textarea:disabled {
   margin-top: 22px;
   border-top: 1px solid var(--border-hairline);
   scroll-margin-top: 86px;
+}
+@media (max-width: 768px) {
+  .admin-section {
+    scroll-margin-top: 16px;
+  }
 }
 .admin-section:first-of-type {
   padding-top: 0;
