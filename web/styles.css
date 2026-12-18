@@ -217,8 +217,8 @@ button:disabled, select:disabled, input:disabled, textarea:disabled {
   animation: headerCapsuleOut 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .site-header[data-scrolled="true"] .header-surface {
-  width: calc(100% - 20px);
-  max-width: 740px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
   transform: translate3d(0, var(--capsule-y, 10px), 0);
   background-color: rgba(255, 255, 255, 0.88);
   border: 1px solid var(--border-strong);
@@ -249,9 +249,9 @@ html[data-theme="dark"] .site-header[data-scrolled="true"] .header-surface {
   transition: padding 300ms cubic-bezier(0.22, 1, 0.36, 1), gap 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .site-header[data-scrolled="true"] .header-inner {
-  padding: 5px 8px;
+  padding: 5px 8px 5px 14px;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 12px;
 }
 
 .brand-cluster {
@@ -260,6 +260,10 @@ html[data-theme="dark"] .site-header[data-scrolled="true"] .header-surface {
   align-items: center;
   gap: 10px;
   min-width: 0;
+}
+.site-header[data-scrolled="true"] .brand-cluster {
+  gap: 0;
+  flex-shrink: 0;
 }
 
 .brand-mark {
@@ -315,6 +319,11 @@ html[data-theme="dark"] .site-header[data-scrolled="true"] .header-surface {
   align-items: center;
   gap: 10px;
 }
+.site-header[data-scrolled="true"] .header-controls {
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
 
 .mode-nav {
   display: inline-flex;
@@ -356,8 +365,16 @@ html[data-theme="dark"] .site-header[data-scrolled="true"] .header-surface {
 .mode-btn-sub {
   margin-left: 0.28em;
 }
-.site-header[data-scrolled="true"] .mode-btn,
+.site-header[data-scrolled="true"] .mode-btn {
+  padding: 0 14px;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  border-radius: 999px;
+}
 .site-header[data-scrolled="true"] .header-icon-btn {
+  padding: 0 13px;
+  font-size: 0.82rem;
+  white-space: nowrap;
   border-radius: 999px;
 }
 .theme-icon--sun {
@@ -378,6 +395,17 @@ html[data-theme="dark"] .theme-icon--moon {
 }
 .mode-btn:active:not(:disabled) {
   transform: translateY(1.5px) scale(0.975);
+}
+
+@media (max-width: 860px) {
+  .site-header[data-scrolled="true"] .header-icon-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+  .site-header[data-scrolled="true"] .header-btn-label {
+    display: none;
+  }
 }
 
 @media (max-width: 768px) {
