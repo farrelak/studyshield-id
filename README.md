@@ -1,6 +1,31 @@
 # StudyShield NAC
 
-DNS-level content moderation, MAC access control, and real-time QoS/quota management.
+Extensionless Network Access Control (NAC), DNS & kernel-level content moderation, native OS captive portal onboarding, real-time QoS/quota management, and live security analytics for President University dormitory Wi-Fi.
+
+## Quick Links & Documentation
+
+| Resource | Direct Link | Description |
+| :--- | :--- | :--- |
+| **Live Student Portal** | [studyshield-id.netlify.app](https://studyshield-id.netlify.app) | 3-tab portal: HTTP 403 exception tickets, MAC registration & captive dismissal, live QoS/quota telemetry |
+| **Live Admin Console** | [studyshield-id.netlify.app/admin](https://studyshield-id.netlify.app/admin) | Supabase Auth console: Panel 0 Chart.js analytics, timed unblock queue, MAC/QoS manager, rules, 10-URL audit |
+| **GitHub Repository** | [github.com/farrelak/studyshield-id](https://github.com/farrelak/studyshield-id) | Full source code, gateways, serverless policy bridge, database schema, and documentation |
+| **Project Brief (PDF)** | [StudyShield_NAC_Project_Brief_Updated.pdf](https://github.com/farrelak/studyshield-id/blob/main/docs/StudyShield_NAC_Project_Brief_Updated.pdf) | Complete 32-page technical report, architecture diagrams, verification matrix, and operational runbook |
+| **Project Brief (DOCX)** | [StudyShield_NAC_Project_Brief_Updated.docx](https://github.com/farrelak/studyshield-id/blob/main/docs/StudyShield_NAC_Project_Brief_Updated.docx) | Editable Word version of the full Project Brief with embedded high-resolution figures and clickable links |
+| **Windows Setup Tutorial (PDF)** | [StudyShield_Windows_Setup_Tutorial.pdf](https://github.com/farrelak/studyshield-id/blob/main/docs/StudyShield_Windows_Setup_Tutorial.pdf) | Printable 2-page Windows 10/11 setup, unified gateway launch, client CA, and troubleshooting guide |
+
+## Key Repository Modules
+
+| Module / Path | Purpose |
+| :--- | :--- |
+| [`web/`](https://github.com/farrelak/studyshield-id/tree/main/web) | Student Portal ([`index.html`](https://github.com/farrelak/studyshield-id/blob/main/web/index.html)), Admin Console ([`admin.html`](https://github.com/farrelak/studyshield-id/blob/main/web/admin.html)), design tokens ([`styles.css`](https://github.com/farrelak/studyshield-id/blob/main/web/styles.css)), and public Supabase config ([`config.js`](https://github.com/farrelak/studyshield-id/blob/main/web/config.js)) |
+| [`gateway/policy.mjs`](https://github.com/farrelak/studyshield-id/blob/main/gateway/policy.mjs) | Single source of truth for policy constants, `COMPANION_DOMAINS`, `computePolicySets()`, and non-blocking `createPolicySyncController()` |
+| [`gateway/hosts.mjs`](https://github.com/farrelak/studyshield-id/blob/main/gateway/hosts.mjs) | Shared macOS (`/etc/hosts`) & Windows (`hosts`) block/restore manager with LF/CRLF handling and Netflix/CDN subdomains |
+| [`gateway/shared.mjs`](https://github.com/farrelak/studyshield-id/blob/main/gateway/shared.mjs) | `.env.local` loader (BOM/UTF-16 safe), MAC normalizer, no-cache redirect/captive helpers, SSRF-guarded public DNS & HTTP proxy, Walled Garden resolver |
+| [`gateway/mac/`](https://github.com/farrelak/studyshield-id/tree/main/gateway/mac) | Unified macOS gateway daemon (PF anchor with `const <ss_blocked_ips>`, Dummynet QoS, DNS proxy with unfiltered allowed-domain bypass, Campus CA + Layer-1/2 stale-DNS passthrough, self-tests) |
+| [`gateway/windows/`](https://github.com/farrelak/studyshield-id/tree/main/gateway/windows) | Unified Windows 10/11 gateway (`gateway-agent-win.mjs`, WinDivert kernel `hotspot-divert.py`, dual-stack `cidr.mjs`, elevated `start-windows.ps1`) |
+| [`netlify/functions/policy.js`](https://github.com/farrelak/studyshield-id/blob/main/netlify/functions/policy.js) | JWT-authenticated serverless bridge to NextDNS API with strict FQDN sanitization, companion domain expansion, and upstream status verification |
+| [`database/supabase_setup.sql`](https://github.com/farrelak/studyshield-id/blob/main/database/supabase_setup.sql) | Reproducible PostgreSQL schema (`registered_devices`, `unblock_requests`, `policy_rules`), indexes, security-definer RPCs (`devices_by_nim`, `device_status`), and least-privilege RLS policies |
+| [`docs/`](https://github.com/farrelak/studyshield-id/tree/main/docs) | Technical Project Brief (`.pdf` & `.docx`) and Windows Setup Tutorial (`.pdf`) |
 
 ## Folder Structure
 
@@ -11,105 +36,106 @@ StudyShield/
 │   ├── admin.html
 │   ├── styles.css
 │   └── config.js
-├── netlify/functions/            # Serverless bridge to NextDNS API (JWT-authenticated)
+├── netlify/functions/            # JWT-authenticated serverless bridge to NextDNS API
 │   └── policy.js
 ├── gateway/
-│   ├── shared.mjs                # Shared env loader, MAC normalizer, walled-garden & HTTP helpers
-│   ├── mac/                      # macOS gateway daemon (PF firewall + DNS sinkhole + portal + Campus CA)
-│   │   ├── gateway-agent.mjs     # CLI entrypoint & Supabase/PF sync loop
-│   │   ├── dns-proxy.mjs         # UDP DNS sinkhole & NextDNS DoH proxy (:1053)
-│   │   ├── https-redirector.mjs  # Campus Root CA & per-SNI HTTPS -> StudyShield 302 redirector (:8443)
+│   ├── policy.mjs                # Shared policy sets, companion CDNs & non-blocking sync
+│   ├── hosts.mjs                 # Shared macOS/Windows hosts file sync & restore
+│   ├── shared.mjs                # Shared env loader, MAC, Walled Garden & SSRF-guarded proxy
+│   ├── mac/                      # macOS unified gateway (PF + Dummynet + DNS + Campus CA)
+│   │   ├── gateway-agent.mjs     # Unified host + hotspot CLI entrypoint & 1s sync loop
+│   │   ├── dns-proxy.mjs         # UDP :1053 DNS proxy (NextDNS DoH + unfiltered 1.1.1.1 bypass)
+│   │   ├── https-redirector.mjs  # Campus Root CA, no-cache HTTPS 302 & Layer-1/2 passthrough
 │   │   ├── pf-firewall.mjs       # BSD PF anchor, NAT/RDR, IPv6/DoH block & Dummynet QoS
-│   │   ├── portal-server.mjs     # Local captive portal, DNS sinkhole & /ca.crt server (:8787)
-│   │   └── self-test.mjs         # Automated DNS/PF/TLS/hosts verification (--test-dns)
-│   └── windows/                  # Windows 10/11 gateway agent & launcher
-│       ├── gateway-agent-win.mjs
-│       ├── hotspot-divert.py     # WinDivert (pydivert) kernel hotspot DNS + captive firewall
-│       ├── cidr.mjs              # Pure-JS IPv4/IPv6 firewall complement builder & --test-cidr
-│       └── start-windows.ps1
-├── database/                     # Supabase schema & RPCs
+│   │   ├── portal-server.mjs     # Local captive portal, /ca.crt, /ca.cer & HTTP passthrough
+│   │   └── self-test.mjs         # Automated DNS/PF/TLS/Netflix lifecycle suite (--test-dns)
+│   └── windows/                  # Windows 10/11 unified gateway & WinDivert kernel engine
+│       ├── gateway-agent-win.mjs # Unified host + hotspot gateway & stale-DNS passthrough
+│       ├── hotspot-divert.py     # WinDivert (pydivert) DNS, SNI/Host & RFC 5961 RST engine
+│       ├── cidr.mjs              # Pure-JS IPv4/IPv6 firewall complement builder (--test-cidr)
+│       └── start-windows.ps1     # Elevated PowerShell auto-bootstrap launcher
+├── database/                     # Consolidated Supabase PostgreSQL schema, RPCs & RLS
 │   └── supabase_setup.sql
-├── docs/                         # Updated Project Brief (.docx and .pdf)
+├── docs/                         # Technical Project Brief (.pdf/.docx) & Windows Tutorial (.pdf)
+│   ├── StudyShield_NAC_Project_Brief_Updated.pdf
+│   ├── StudyShield_NAC_Project_Brief_Updated.docx
+│   └── StudyShield_Windows_Setup_Tutorial.pdf
 ├── netlify.toml
 ├── .gitignore
 ├── .netlifyignore
-└── .env.local                    # Local-only SUPABASE_SERVICE_KEY (gitignored)
+└── .env.local                    # Local-only SUPABASE_SERVICE_KEY (strictly gitignored)
 ```
 
-## Quick Commands
+## Unified Quick Start (Single Command)
 
-- **macOS — Run Directly on This MacBook (Extensionless HTTP + HTTPS Redirect):**
-  ```bash
-  sudo node gateway/mac/gateway-agent.mjs --self
-  ```
-- **macOS — 100% DNS-Only Mode for Hotspot/USB Clients:**
-  ```bash
-  sudo node gateway/mac/gateway-agent.mjs --dns-only
-  ```
-  *(One-time per client for extensionless `https://` redirect: open `http://192.168.2.1:8787/ca.crt` and trust `StudyShield Campus Root CA`. Add `--no-https-redirect` to disable port 8443.)*
-- **macOS — Full NAC Mode (MAC registration + Captive Portal + QoS + DNS):**
-  ```bash
-  sudo node gateway/mac/gateway-agent.mjs
-  ```
-- **macOS — Verify DNS, PF syntax, and local redirects:**
-  ```bash
-  node gateway/mac/gateway-agent.mjs --check
-  node gateway/mac/gateway-agent.mjs --test-dns
-  ```
-- **Windows (Admin PowerShell):**
-  ```powershell
-  .\gateway\windows\start-windows.ps1
-  ```
-- **Deploy web portal & functions to Netlify (`https://studyshield-id.netlify.app`):**
-  ```bash
-  npx netlify-cli deploy --prod
-  ```
-
-## Windows Setup & Run Tutorial
+Both macOS and Windows gateways run in **unified mode by default**: one elevated command protects **the gateway laptop's own browsers** and **every phone connected to its shared hotspot** simultaneously, with hosts-first DNS flush ordering, unfiltered public DNS bypass for allowed domains, and SSRF-guarded stale-DNS passthrough so unblocked sites (such as Netflix or TikTok) open immediately without browser cache loops.
 
 ### Prerequisites
-- Install **Node.js LTS** (`https://nodejs.org`), **Git** (`https://git-scm.com`), and **Python 3 (64-bit)** (`https://python.org` — check *"Add Python to PATH"*).
-- `start-windows.ps1` automatically installs **`pydivert`** (WinDivert kernel packet filter) so Windows Mobile Hotspot intercepts phone DNS and blocks unapproved HTTPS at the kernel level — **guaranteed automatic phone popup with ZERO certificate and ZERO phone DNS setup**.
-- Ensure **Windows Defender Firewall** is **ON** (required for MAC NAC enforcement).
-- Turn **OFF** *Random hardware addresses* for your active Wi-Fi network (**Settings -> Network & internet -> Wi-Fi -> Hardware properties**) so your MAC stays consistent.
-
-### 1. Clone or Update the Repository
-```powershell
-git clone https://github.com/farrelak/studyshield-id.git
-cd studyshield-id
-```
-*(If already cloned earlier, run `git pull origin main` inside `studyshield-id`.)*
-
-### 2. Configure Your Local Key File
-Create `.env.local` in the `studyshield-id` root (never commit this file):
-```powershell
-Remove-Item Env:SUPABASE_SERVICE_KEY -ErrorAction SilentlyContinue
-Set-Content -Path .env.local -Encoding ASCII -Value "SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>"
-```
-
-### 3. Run the Windows Hotspot & NAC Agent (Admin PowerShell)
-1. Right-click **Start** -> **Terminal (Admin)** or **Windows PowerShell (Admin)**.
-2. Turn **ON** Windows Mobile Hotspot and run:
-```powershell
-Set-ExecutionPolicy -Scope Process Bypass
-.\gateway\windows\start-windows.ps1
-```
-   - With `pydivert` active (`WinDivert : READY`), StudyShield intercepts hotspot client packets directly at the Windows kernel layer without modifying your laptop's own Wi-Fi DNS.
-   - Runs in **zero-certificate mode by default** (no certificate installation needed on phones!). Pass `--https-redirect` only if you want optional Campus CA HTTPS redirects.
-
-### 4. Phone Captive Portal Popup & Content Blocking
-1. **Automatic Popup on Unregistered / Blocked Phones**: Connect any iPhone or Android to the Windows Mobile Hotspot (leave phone DNS on **Automatic**, Private DNS **Off**). Unregistered/blocked phones automatically pop up **"Sign in to Wi-Fi network"** showing `http://192.168.137.1/portal?tab=mac&captive=1` with the phone's MAC pre-filled — **zero certificate needed**! *(If the phone is already `approved` in `/admin`, click **Block** or delete it in `/admin` and reconnect to demo the popup again.)*
-2. **Approve & Content Blocking**: Click **Approve** in `https://studyshield-id.netlify.app/admin` (**Panel 2**) -> the captive popup closes automatically. Blocked `https://` sites (`tiktok.com`, `netflix.com`, `instagram.com`, etc.) are cleanly blocked (zero cert warning) and `http://` links redirect to `https://studyshield-id.netlify.app/?domain=...`.
-3. Press **`Ctrl+C`** in Admin PowerShell when done — StudyShield stops WinDivert and removes all temporary firewall/QoS rules cleanly.
-
-### Notes & Troubleshooting
-- **Firewall Command Limit Fixed**: `gateway-agent-win.mjs` executes PowerShell scripts via temporary `.ps1` files (`os.tmpdir()`) instead of Base64 `-EncodedCommand` so dual-stack CIDR firewall rules never hit `cmd.exe`'s 8,191-character limit.
-- **Verify Windows Agent Tests**:
-  ```powershell
-  python gateway\windows\hotspot-divert.py --self-test
-  node gateway\windows\gateway-agent-win.mjs --test-cidr
-  node gateway\windows\gateway-agent-win.mjs --test-hotspot
+- **Node.js 18+ LTS** ([nodejs.org](https://nodejs.org)) and **Git** ([git-scm.com](https://git-scm.com))
+- **Windows only:** **Python 3 (64-bit)** ([python.org](https://python.org) — check *"Add Python to PATH"*) so `start-windows.ps1` auto-installs `pydivert` (WinDivert kernel driver)
+- Create a local `.env.local` file in the repository root (strictly gitignored — never commit):
+  ```text
+  SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>
   ```
-- **DNS-Only Mode (No MAC Popup Gate)**: Run `.\gateway\windows\start-windows.ps1 --dns-only`.
-- **Optional Campus CA HTTPS Redirect**: Run `.\gateway\windows\start-windows.ps1 --https-redirect`, then open `http://192.168.137.1/ca.crt` (iPhone/macOS/Windows) or `http://192.168.137.1/ca.cer` (Android).
-- **Upload QoS on Windows Home**: `New-NetQosPolicy` requires Windows Pro/Enterprise (upload-only). Use the macOS gateway hotspot for full bidirectional bandwidth shaping.
+
+### macOS — Unified Host Browser + Hotspot NAC
+```bash
+# 1. Verify environment, Supabase connectivity, and automated regression suite
+node gateway/mac/gateway-agent.mjs --check
+node gateway/mac/gateway-agent.mjs --test-dns
+
+# 2. Launch unified gateway (protects this MacBook AND Internet Sharing bridge100 clients)
+sudo node gateway/mac/gateway-agent.mjs
+```
+- Optional flags: `--no-self` (hotspot only), `--self` (MacBook browser only), `--dns-only` (DNS filtering without MAC blocking), `--no-https-redirect` (disable port `8443`).
+- Press **`Ctrl+C`** anytime to cleanly restore `/etc/hosts`, flush `mDNSResponder`, and clear PF/Dummynet rules.
+- *(One-time optional Campus CA for hotspot clients: open `http://192.168.2.1:8787/ca.crt` on iOS/macOS/Windows or `http://192.168.2.1:8787/ca.cer` on Android.)*
+
+### Windows 10/11 — Unified Host Browser + Mobile Hotspot NAC (Admin PowerShell)
+1. Right-click **Start** -> **Terminal (Admin)** or **Windows PowerShell (Admin)**.
+2. Ensure **Windows Defender Firewall** is **ON** and turn **OFF** *Random hardware addresses* on Wi-Fi (**Settings -> Network & internet -> Wi-Fi -> Hardware properties**).
+3. Clone/update the repository and configure `.env.local`:
+   ```powershell
+   git clone https://github.com/farrelak/studyshield-id.git
+   cd studyshield-id
+   Remove-Item Env:SUPABASE_SERVICE_KEY -ErrorAction SilentlyContinue
+   Set-Content -Path .env.local -Encoding ASCII -Value "SUPABASE_SERVICE_KEY=<YOUR_SUPABASE_SERVICE_KEY>"
+   ```
+4. Launch the unified gateway (and turn **ON** Windows Mobile Hotspot):
+   ```powershell
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\gateway\windows\start-windows.ps1
+   ```
+   - Filters host Chrome/Edge via loopback `127.0.0.1`/`::1` + trusted Campus CA **and** intercepts Mobile Hotspot phones at the Windows kernel layer via WinDivert (`WinDivert : READY`, `Captive :80`) in **zero-certificate mode by default** (no certificate and no manual phone DNS needed).
+   - Optional flags: `--no-self` (hotspot only), `--dns-only` (disable MAC popup gate), `--https-redirect` (opt hotspot phones into Campus CA via `http://192.168.137.1/ca.crt` or `/ca.cer`).
+5. Press **`Ctrl+C`** when done to restore `hosts`, flush DNS, stop WinDivert, and remove temporary `StudyShield_*` rules. *(If closed abruptly via `X`, run `.\gateway\windows\start-windows.ps1 --restore-dns`.)*
+
+### Automated Verification & Netlify Deployment
+```bash
+# Cross-platform automated regression tests (incl. Netflix block -> unblock -> passthrough -> re-block)
+node gateway/mac/gateway-agent.mjs --test-dns
+python3 gateway/windows/hotspot-divert.py --self-test
+node gateway/windows/gateway-agent-win.mjs --test-cidr
+node gateway/windows/gateway-agent-win.mjs --test-hotspot
+
+# Deploy web portal & serverless functions to https://studyshield-id.netlify.app
+npx netlify-cli deploy --prod
+```
+
+## Live Demo Flow (5 Steps)
+
+1. **Pre-Flight Check:** Open [Admin Console](https://studyshield-id.netlify.app/admin), confirm `DB: SUPABASE LIVE CONNECTED`, verify Panel 3 category rules are `ENFORCED (BLOCKED)`, clear stale test tickets in Panel 1, and start the unified gateway.
+2. **Instant Blocking & Diagnostics:** Navigate to `https://netflix.com` or `https://tiktok.com` to demonstrate immediate redirection to the [Student Portal](https://studyshield-id.netlify.app/?domain=netflix.com) while `puis.president.ac.id` and `github.com` stay open.
+3. **Timed Academic Exception (1 Min Demo / 15s Fast):** Submit a student ticket on Tab 1, click **Grant Timed Access** in Admin Panel 1 (defaults to `1 Min (Demo)`, with `15 Secs (Fast)`–`1 Hour` selectable), wait ~1.2s for **Open Site Now** to activate, confirm immediate Netflix/TikTok playback without stale-DNS redirect loops, and watch automatic cutoff at `00:00` (or immediately on **Revoke & Delete**).
+4. **Live Analytics & 10-URL Compliance Audit:** Showcase Panel 0's real-time Chart.js KPIs and charts, inspect Panel 2's MAC/QoS/quota controls, and run Panel 4's **10-URL Audit** to verify `10/10 (100% COMPLIANCE)`.
+5. **Mobile Hotspot Captive Portal Showcase:** Connect an iPhone or Android to the hotspot (DNS Automatic, Private DNS Off) to trigger the automatic native **"Sign in to Wi-Fi network"** sheet with MAC pre-filled, approve it in Panel 2 to observe automatic banner dismissal, and click **Block** to verify instant revocation.
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| `Must run PowerShell as Administrator` | Standard PowerShell opened instead of elevated Admin shell | Right-click Start -> **Terminal (Admin)** or **Windows PowerShell (Admin)** and re-run |
+| `running scripts is disabled on this system` | Default Windows PowerShell ExecutionPolicy | Run `Set-ExecutionPolicy -Scope Process Bypass` before `.\gateway\windows\start-windows.ps1` |
+| Phone does not pop up or blocked sites still load on Hotspot | `pydivert` missing, phone already `approved` in Admin, port `80` busy, or phone Private DNS ON | Verify `WinDivert : READY` and `Captive :80`; click **Block** or delete phone in `/admin` and reconnect; turn phone Private DNS **Off**; confirm Panel 3 rules are `ENFORCED` |
+| Still blocked or no DNS after closing Windows terminal via `X` | Abrupt termination skipped cleanup handler | Run `.\gateway\windows\start-windows.ps1 --restore-dns` in Admin PowerShell |
+| `New-NetQosPolicy requires Windows Pro/Enterprise` | Windows Home omits Policy-based QoS cmdlets | MAC NAC, DNS/SNI blocking & data quota still enforce normally; use macOS gateway for full bidirectional download+upload bandwidth shaping |
