@@ -10,16 +10,37 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
+import { applyHostsBlock, buildHostsBlock, removeHostsBlock } from "../hosts.mjs";
 import {
   CAPTIVE_PROBE_HOSTS,
-  DEFAULT_BLOCKED_DOMAINS,
-  SAFETY_ALLOWED_DOMAINS,
+  DOH_BLOCK_IPS,
   cleanHost,
+  computePolicySets,
+  createPolicySyncController,
+  getCanonicalServiceDomain
+} from "../policy.mjs";
+import {
+  DEFAULT_NEXTDNS_PROFILE_ID,
+  DEFAULT_SUPABASE_URL,
+  ENV_LOCAL_PATH,
+  NO_CACHE_HEADERS,
+  PORTAL_URL,
+  createWalledGardenResolver,
+  handlePolicyProxy,
+  isPlaceholderKey,
+  loadEnvLocalFile,
+  normalizeMac,
+  pemCertToDer,
+  proxyUnblockedHttp,
+  sendCaptiveSuccessResponse,
+  sendRedirectResponse,
+  serveStaticWebFile
+} from "../shared.mjs";
+import {
+  buildDnsSinkholeResponse,
   createDnsProxyController,
   encodeDnsQueryPacket,
-  expandWithCompanionDomains,
   extractIpv4AnswersFromDns,
-  matchesDomainSet,
   parseDnsQuery
 } from "../mac/dns-proxy.mjs";
 import {
@@ -27,21 +48,9 @@ import {
   ensureCampusCa,
   ensureWindowsSystemTrustCa,
   findOpenSslBinary,
+  getDomainSecureContext,
   startHttpsRedirectServer
 } from "../mac/https-redirector.mjs";
-import { DOH_BLOCK_IPS } from "../mac/pf-firewall.mjs";
-import {
-  DEFAULT_NEXTDNS_PROFILE_ID,
-  DEFAULT_SUPABASE_URL,
-  ENV_LOCAL_PATH,
-  PORTAL_URL,
-  createWalledGardenResolver,
-  handlePolicyProxy,
-  isPlaceholderKey,
-  loadEnvLocalFile,
-  normalizeMac,
-  serveStaticWebFile
-} from "../shared.mjs";
 import { buildIpv4ComplementCidrs, buildIpv6ComplementCidrs, runCidrSelfTest } from "./cidr.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -61,8 +70,6 @@ const QOS_POLICY_NAME = "StudyShield_Self_QoS";
 const DNS_BACKUP_PATH = path.join(os.tmpdir(), "studyshield-win-dns-backup.json");
 const DIVERT_STATE_PATH = path.join(os.tmpdir(), "studyshield-win-divert-state.json");
 const WIN_HOSTS_PATH = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "drivers", "etc", "hosts");
-const HOSTS_BEGIN_MARKER = "# BEGIN STUDYSHIELD-SELF";
-const HOSTS_END_MARKER = "# END STUDYSHIELD-SELF";
 
 loadEnvLocalFile();
 
@@ -98,14 +105,6 @@ function runPs(script) {
 
 function psEscape(str) {
   return String(str || "").replace(/'/g, "''");
-}
-
-function pemCertToDer(pemText) {
-  const b64 = String(pemText || "")
-    .replace(/-----BEGIN CERTIFICATE-----/g, "")
-    .replace(/-----END CERTIFICATE-----/g, "")
-    .replace(/\s+/g, "");
-  return Buffer.from(b64, "base64");
 }
 
 let cachedPythonPydivert = undefined;
@@ -165,62 +164,11 @@ function removeSelfQosPolicy() {
   } catch {}
 }
 
-function flushWinDnsAsync() {
+function flushWinDnsSync() {
   if (process.platform !== "win32") return;
-  execFile("ipconfig", ["/flushdns"], { windowsHide: true }, () => {});
-}
-
-function buildWinHostsBlock(blockedDomains, allowedDomains) {
-  const lines = [];
-  for (const raw of [...blockedDomains].sort()) {
-    const d = cleanHost(raw);
-    if (!d) continue;
-    if (matchesDomainSet(d, SAFETY_ALLOWED_SET) || matchesDomainSet(d, allowedDomains)) continue;
-    const names = [d, `www.${d}`];
-    if (d === "steampowered.com") names.push("store.steampowered.com");
-    if (d === "tiktok.com") names.push("m.tiktok.com");
-    if (d === "youtube.com") names.push("m.youtube.com");
-    if (d === "facebook.com") names.push("m.facebook.com");
-    if (d === "instagram.com") names.push("m.instagram.com");
-    const uniqueNames = [...new Set(names)].join(" ");
-    lines.push(`127.0.0.1 ${uniqueNames}`);
-    lines.push(`::1 ${uniqueNames}`);
-  }
-  if (lines.length === 0) return "";
-  return `${HOSTS_BEGIN_MARKER}\r\n${lines.join("\r\n")}\r\n${HOSTS_END_MARKER}\r\n`;
-}
-
-function stripWinHostsSection(content) {
-  return String(content || "").replace(/# BEGIN STUDYSHIELD-SELF[\s\S]*?# END STUDYSHIELD-SELF\r?\n?/g, "");
-}
-
-function applyWinHostsBlock(hostsFilePath, blockText) {
   try {
-    const current = fs.existsSync(hostsFilePath) ? fs.readFileSync(hostsFilePath, "utf8") : "";
-    const cleaned = stripWinHostsSection(current);
-    const sep = blockText && cleaned && !cleaned.endsWith("\n") ? "\r\n" : "";
-    const next = cleaned + sep + (blockText || "");
-    if (next === current) return false;
-    fs.writeFileSync(hostsFilePath, next, "utf8");
-    return true;
-  } catch (err) {
-    console.warn(`[Hosts Warning] Could not update ${hostsFilePath} (${err.message})`);
-    return false;
-  }
-}
-
-function removeWinHostsBlock(hostsFilePath) {
-  try {
-    if (!fs.existsSync(hostsFilePath)) return false;
-    const current = fs.readFileSync(hostsFilePath, "utf8");
-    const next = stripWinHostsSection(current);
-    if (next === current) return false;
-    fs.writeFileSync(hostsFilePath, next, "utf8");
-    return true;
-  } catch (err) {
-    console.warn(`[Hosts Warning] Could not restore ${hostsFilePath} (${err.message})`);
-    return false;
-  }
+    execFileSync("ipconfig", ["/flushdns"], { stdio: "ignore", windowsHide: true, timeout: 3000 });
+  } catch {}
 }
 
 if (isRestoreDnsMode) {
@@ -229,10 +177,10 @@ if (isRestoreDnsMode) {
   if (!restored) {
     console.log("No saved DNS backup found; resetting hosts, firewall & QoS rules.");
   }
-  if (removeWinHostsBlock(WIN_HOSTS_PATH)) {
+  if (removeHostsBlock(WIN_HOSTS_PATH, { warnOnError: true })) {
     console.log("[Hosts Restore] Removed StudyShield block entries from Windows hosts file.");
   }
-  try { execSync("ipconfig /flushdns", { stdio: "ignore", windowsHide: true }); } catch {}
+  flushWinDnsSync();
   removeInboundHotspotRules();
   removeSelfBlockRule();
   removeSelfQosPolicy();
@@ -241,14 +189,20 @@ if (isRestoreDnsMode) {
   process.exit(0);
 }
 
-const SAFETY_ALLOWED_SET = new Set(SAFETY_ALLOWED_DOMAINS.map(cleanHost));
-let activeBlockedDomains = expandWithCompanionDomains(DEFAULT_BLOCKED_DOMAINS);
-let activeAllowedDomains = new Set(SAFETY_ALLOWED_SET);
-let cachedNextDnsDenylist = [];
-let cachedNextDnsAllowlist = [];
-let lastNextDnsFetchAt = 0;
-let lastPolicyRulesSig = "";
-let hasLiveNextDns = false;
+const SB_HEADERS = {
+  apikey: supabaseKey,
+  Authorization: `Bearer ${supabaseKey}`,
+  "Content-Type": "application/json"
+};
+
+const policySync = createPolicySyncController({
+  supabaseUrl,
+  sbHeaders: SB_HEADERS,
+  policyHandler,
+  portalUrl: PORTAL_URL,
+  nextDnsProfileId: DEFAULT_NEXTDNS_PROFILE_ID
+});
+
 let liveApprovedHotspotIps = new Set();
 let liveHotspotIpToMac = new Map();
 let liveHotspotMacToIp = new Map();
@@ -274,16 +228,9 @@ const counters = {
   dnsUpstreamForwards: 0,
   captiveRedirects: 0,
   dnsHttpRedirects: 0,
-  httpsRedirects: 0
+  httpsRedirects: 0,
+  httpsPassthroughs: 0
 };
-
-function isDomainBlocked(hostname) {
-  const host = cleanHost(hostname);
-  if (!host) return false;
-  if (matchesDomainSet(host, SAFETY_ALLOWED_SET)) return false;
-  if (matchesDomainSet(host, activeAllowedDomains)) return false;
-  return matchesDomainSet(host, activeBlockedDomains);
-}
 
 function getSinkholeIp() {
   return hotspotActiveNow ? HOTSPOT_GATEWAY_IP : "127.0.0.1";
@@ -306,39 +253,6 @@ function buildCaptivePortalTarget(clientMac) {
   return `${base}?tab=mac&captive=1${macParam}`;
 }
 
-function sendRedirectResponse(res, locationUrl) {
-  const safeHref = locationUrl.replace(/"/g, "&quot;");
-  res.writeHead(302, {
-    Location: locationUrl,
-    "Cache-Control": "no-store, no-cache, must-revalidate",
-    Connection: "close",
-    "Content-Type": "text/html; charset=utf-8"
-  });
-  res.end(
-    `<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=${safeHref}"><title>Redirecting to StudyShield</title></head><body>Redirecting to <a href="${safeHref}">${safeHref}</a>...</body></html>`
-  );
-}
-
-function sendCaptiveSuccessResponse(res, rawHost, reqUrlPath) {
-  if (rawHost === "captive.apple.com" || reqUrlPath.includes("hotspot-detect")) {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
-    return;
-  }
-  if (rawHost === "www.msftconnecttest.com" || rawHost === "www.msftncsi.com") {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(rawHost === "www.msftncsi.com" ? "Microsoft NCSI" : "Microsoft Connect Test");
-    return;
-  }
-  if (rawHost === "detectportal.firefox.com") {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-    res.end("success\n");
-    return;
-  }
-  res.writeHead(204, { "Cache-Control": "no-store" });
-  res.end();
-}
-
 function readCachedHttpSnapshot() {
   return {
     adapter: cachedAdapterMeta,
@@ -353,7 +267,9 @@ function createStudyShieldHttpServer({
   isPort80 = false,
   quiet = false,
   readSnapshot = readCachedHttpSnapshot,
-  getClientIpOverride = null
+  getClientIpOverride = null,
+  isDomainBlocked = policySync.isDomainBlocked,
+  resolvePassthroughTarget = null
 }) {
   const server = http.createServer(async (req, res) => {
     try {
@@ -390,7 +306,18 @@ function createStudyShieldHttpServer({
           return;
         }
 
-        const blockedDomain = cleanHost(rawHost) || rawHost;
+        // If the domain was unblocked while the browser still had a cached DNS entry pointing
+        // to our loopback/gateway IP, forward the HTTP request cleanly instead of re-blocking!
+        if (isDomainBlocked && !isDomainBlocked(rawHost)) {
+          console.log(`[HTTP Passthrough] ${rawIp} http://${rawHost}${reqUrlPath} (unblocked)`);
+          await proxyUnblockedHttp(req, res, rawHost, {
+            excludedIps: [HOTSPOT_GATEWAY_IP, currentUpstreamIp],
+            resolvePassthroughTarget
+          });
+          return;
+        }
+
+        const blockedDomain = getCanonicalServiceDomain(rawHost) || cleanHost(rawHost) || rawHost;
         const target = `${PORTAL_URL}/?domain=${encodeURIComponent(blockedDomain)}`;
         counters.dnsHttpRedirects += 1;
         console.log(`[HTTP Redirect] ${rawIp} http://${rawHost}${reqUrlPath} -> ${target}`);
@@ -402,7 +329,7 @@ function createStudyShieldHttpServer({
       const pathname = reqUrl.pathname;
 
       if (pathname === "/portal/" || pathname === "/admin/") {
-        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search });
+        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search, ...NO_CACHE_HEADERS });
         res.end();
         return;
       }
@@ -526,8 +453,10 @@ ${caBlock}
       res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
       res.end("Not Found");
     } catch (err) {
-      res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ ok: false, error: err.message }));
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
     }
   });
 
@@ -557,7 +486,8 @@ ${caBlock}
 const dnsProxy = createDnsProxyController({
   getGatewayIp: getSinkholeIp,
   isHotspotActive: () => hotspotActiveNow,
-  isDomainBlocked,
+  isDomainBlocked: policySync.isDomainBlocked,
+  isDomainAllowed: policySync.isDomainAllowed,
   shouldInterceptCaptiveProbe: () => hotspotActiveNow,
   counters
 });
@@ -568,9 +498,27 @@ async function runHotspotSelfTest() {
   port80Listening = true;
   liveHotspotIpToMac.set("192.168.137.50", "04:5E:0A:01:03:68");
 
-  // 1. Test DNS sinkhole for captive probe, blocked domain, and DoH canary NXDOMAIN
+  // 1. Test DNS sinkhole for captive probe, blocked domain, Netflix CDNs, unfiltered bypass on unblock, and DoH canary NXDOMAIN
+  const mockPublicDns = createDnsProxyController({
+    getGatewayIp: getSinkholeIp,
+    isHotspotActive: () => hotspotActiveNow,
+    isDomainBlocked: policySync.isDomainBlocked,
+    isDomainAllowed: policySync.isDomainAllowed,
+    shouldInterceptCaptiveProbe: () => hotspotActiveNow,
+    forwardUpstream: async (queryBuf) => {
+      // Simulate NextDNS returning 0.0.0.0 due to propagation lag or Parental Control!
+      const p = parseDnsQuery(queryBuf);
+      return buildDnsSinkholeResponse(queryBuf, p, "0.0.0.0", 300);
+    },
+    forwardPublicUnfiltered: async (queryBuf) => {
+      const p = parseDnsQuery(queryBuf);
+      return buildDnsSinkholeResponse(queryBuf, p, "3.230.129.93", 300);
+    },
+    counters
+  });
+
   const udpSrv = dgram.createSocket("udp4");
-  udpSrv.on("message", (msg, rinfo) => dnsProxy.handleMessage(udpSrv, msg, rinfo));
+  udpSrv.on("message", (msg, rinfo) => mockPublicDns.handleMessage(udpSrv, msg, rinfo));
   await new Promise((resolve) => udpSrv.bind(0, "127.0.0.1", resolve));
   const dnsPort = udpSrv.address().port;
   const udpClient = dgram.createSocket("udp4");
@@ -586,19 +534,40 @@ async function runHotspotSelfTest() {
     });
 
   try {
-    for (const host of ["captive.apple.com", "connectivitycheck.gstatic.com", "www.tiktok.com"]) {
+    for (const host of ["captive.apple.com", "connectivitycheck.gstatic.com", "www.tiktok.com", "www.netflix.com", "assets.nflxext.com", "cdn-0.nflximg.com", "ipv4-c001.nflxvideo.net"]) {
       const rep = await queryDns(host, 1);
       const parsed = parseDnsQuery(rep);
       assert.deepEqual(extractIpv4AnswersFromDns(rep, parsed.questionEnd), [HOTSPOT_GATEWAY_IP], `Expected ${host} -> ${HOTSPOT_GATEWAY_IP}`);
     }
     const canaryRep = await queryDns("mask.icloud.com", 1);
     assert.equal(canaryRep.readUInt16BE(2) & 0x000f, 3, "Expected NXDOMAIN for mask.icloud.com");
+
+    // Netflix unblock -> MUST bypass NextDNS 0.0.0.0 lag and return real IP (3.230.129.93, TTL clamped to 5s)
+    await policySync.allowDomainTemporarily("netflix.com", async () => {
+      for (const host of ["netflix.com", "www.netflix.com", "assets.nflxext.com", "codex.nflxext.com", "cdn-0.nflximg.com", "ipv4-c001.nflxvideo.net", "occ-0.nflxso.net"]) {
+        const rep = await queryDns(host, 1);
+        const parsed = parseDnsQuery(rep);
+        assert.deepEqual(extractIpv4AnswersFromDns(rep, parsed.questionEnd), ["3.230.129.93"], `Unblocked ${host} must bypass NextDNS 0.0.0.0`);
+        assert.equal(rep.readUInt32BE(parsed.questionEnd + 6), 5, `Unblocked ${host} TTL must be clamped to 5s`);
+      }
+    });
+
+    // After re-block -> Netflix & CDNs must sinkhole again immediately
+    const reblockedRep = await queryDns("www.netflix.com", 1);
+    assert.deepEqual(extractIpv4AnswersFromDns(reblockedRep, parseDnsQuery(reblockedRep).questionEnd), [HOTSPOT_GATEWAY_IP]);
   } finally {
     try { udpClient.close(); } catch {}
     await new Promise((resolve) => udpSrv.close(resolve));
   }
 
-  // 2. Test Unified HTTP Server (captive popup on port 80, /portal, /ca.crt inline, /ca.cer DER, blocked site 302)
+  // 2. Test Unified HTTP Server (captive popup, /portal, /ca.crt inline, /ca.cer DER, blocked 302 with no-cache, unblocked passthrough!)
+  const mockOriginHttp = http.createServer((req, res) => {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end(`ORIGIN_HTTP_OK:${req.headers.host}:${req.url}`);
+  });
+  await new Promise((resolve) => mockOriginHttp.listen(0, "127.0.0.1", resolve));
+  const mockOriginHttpPort = mockOriginHttp.address().port;
+
   const rawHttp = (port, reqPath, hostHeader, clientIp = "192.168.137.50") =>
     new Promise((resolve, reject) => {
       const req = http.request(
@@ -626,7 +595,9 @@ async function runHotspotSelfTest() {
     bindHost: "127.0.0.1",
     isPort80: true,
     readSnapshot: () => ({ adapter: { name: "Wi-Fi", ip: "192.168.1.7", mac: "B0:6B:11:53:56:BD", gateway: "192.168.1.1" }, ipToMac: liveHotspotIpToMac }),
-    getClientIpOverride: (req) => String(req.headers["x-test-ip"] || "192.168.137.50")
+    getClientIpOverride: (req) => String(req.headers["x-test-ip"] || "192.168.137.50"),
+    isDomainBlocked: policySync.isDomainBlocked,
+    resolvePassthroughTarget: async () => ({ host: "127.0.0.1", port: mockOriginHttpPort })
   });
   await new Promise((resolve) => httpSrv.once("listening", resolve));
   const httpPort = httpSrv.address().port;
@@ -635,6 +606,9 @@ async function runHotspotSelfTest() {
     const iosUnapproved = await rawHttp(httpPort, "/hotspot-detect.html", "captive.apple.com", "192.168.137.50");
     assert.equal(iosUnapproved.status, 302);
     assert.equal(iosUnapproved.location, "http://192.168.137.1/portal?tab=mac&captive=1&mac=04%3A5E%3A0A%3A01%3A03%3A68");
+    assert.ok(iosUnapproved.headers["cache-control"].includes("max-age=0"));
+    assert.equal(iosUnapproved.headers.pragma, "no-cache");
+    assert.equal(iosUnapproved.headers.expires, "0");
 
     const androidUnapproved = await rawHttp(httpPort, "/generate_204", "connectivitycheck.gstatic.com", "192.168.137.50");
     assert.equal(androidUnapproved.status, 302);
@@ -654,9 +628,21 @@ async function runHotspotSelfTest() {
     const androidApproved = await rawHttp(httpPort, "/generate_204", "connectivitycheck.gstatic.com", "192.168.137.50");
     assert.equal(androidApproved.status, 204);
 
-    const blockedRes = await rawHttp(httpPort, "/", "www.tiktok.com", "192.168.137.50");
+    const blockedRes = await rawHttp(httpPort, "/", "www.netflix.com", "192.168.137.50");
     assert.equal(blockedRes.status, 302);
-    assert.equal(blockedRes.location, `${PORTAL_URL}/?domain=tiktok.com`);
+    assert.equal(blockedRes.location, `${PORTAL_URL}/?domain=netflix.com`);
+
+    // Unblocked Netflix hitting HTTP redirector via stale browser DNS -> transparently proxies to origin!
+    await policySync.allowDomainTemporarily("netflix.com", async () => {
+      const unblockedHttp = await rawHttp(httpPort, "/browse", "www.netflix.com", "192.168.137.50");
+      assert.equal(unblockedHttp.status, 200);
+      assert.equal(unblockedHttp.body, "ORIGIN_HTTP_OK:www.netflix.com:/browse");
+    });
+
+    // Re-blocked Netflix -> redirects to StudyShield portal again
+    const reblockedHttp = await rawHttp(httpPort, "/browse", "www.netflix.com", "192.168.137.50");
+    assert.equal(reblockedHttp.status, 302);
+    assert.equal(reblockedHttp.location, `${PORTAL_URL}/?domain=netflix.com`);
 
     if (findOpenSslBinary()) {
       const caRes = await rawHttp(httpPort, "/ca.crt", "127.0.0.1");
@@ -668,6 +654,23 @@ async function runHotspotSelfTest() {
       assert.equal(cerRes.status, 200);
       assert.equal(cerRes.buf[0], 0x30, "/ca.cer must be valid DER ASN.1 SEQUENCE");
 
+      // Mock real Netflix TLS origin to verify stale-DNS SNI passthrough after unblock!
+      ensureCampusCa();
+      const caPem = fs.readFileSync(CA_CERT_PATH, "utf8");
+      const mockOriginTls = https.createServer(
+        {
+          SNICallback(servername, cb) {
+            cb(null, getDomainSecureContext(servername));
+          }
+        },
+        (req, res) => {
+          res.writeHead(200, { "Content-Type": "text/plain", Connection: "close" });
+          res.end(`ORIGIN_HTTPS_OK:${req.headers.host}:${req.url}`);
+        }
+      );
+      await new Promise((resolve) => mockOriginTls.listen(0, "127.0.0.1", resolve));
+      const mockOriginTlsPort = mockOriginTls.address().port;
+
       const httpsSrv = startHttpsRedirectServer({
         port: 0,
         bindHost: "127.0.0.1",
@@ -676,48 +679,127 @@ async function runHotspotSelfTest() {
         isDnsOnlyMode: true,
         getClientMac: (ip) => liveHotspotIpToMac.get(ip) || null,
         isUnapprovedClient: () => false,
+        isDomainBlocked: policySync.isDomainBlocked,
+        resolvePassthroughTarget: async () => ({ host: "127.0.0.1", port: mockOriginTlsPort, ca: caPem }),
         counters
       });
       await new Promise((resolve) => httpsSrv.once("listening", resolve));
       const httpsPort = httpsSrv.address().port;
-      try {
-        const caPem = fs.readFileSync(CA_CERT_PATH, "utf8");
-        const tlsRes = await new Promise((resolve, reject) => {
+
+      const rawHttps = (reqPath, servername) =>
+        new Promise((resolve, reject) => {
           const req = https.request(
-            { host: "127.0.0.1", port: httpsPort, path: "/browse", method: "GET", servername: "www.netflix.com", headers: { Host: "www.netflix.com" }, ca: caPem, rejectUnauthorized: true },
-            (res) => { res.resume(); resolve({ status: res.statusCode, location: res.headers.location || "" }); }
+            {
+              host: "127.0.0.1",
+              port: httpsPort,
+              path: reqPath,
+              method: "GET",
+              servername,
+              headers: { Host: servername },
+              ca: caPem,
+              rejectUnauthorized: true
+            },
+            (res) => {
+              const chunks = [];
+              res.on("data", (c) => chunks.push(c));
+              res.on("end", () =>
+                resolve({
+                  status: res.statusCode,
+                  headers: res.headers,
+                  location: res.headers.location || "",
+                  body: Buffer.concat(chunks).toString("utf8")
+                })
+              );
+            }
           );
           req.on("error", reject);
           req.end();
         });
-        assert.equal(tlsRes.status, 302);
-        assert.equal(tlsRes.location, `${PORTAL_URL}/?domain=netflix.com`);
+
+      try {
+        // 2a. Blocked Netflix -> 302 to StudyShield portal with strict no-cache headers
+        const blockedTls = await rawHttps("/browse", "www.netflix.com");
+        assert.equal(blockedTls.status, 302);
+        assert.equal(blockedTls.location, `${PORTAL_URL}/?domain=netflix.com`);
+        assert.ok(blockedTls.headers["cache-control"].includes("max-age=0"));
+        assert.equal(blockedTls.headers.pragma, "no-cache");
+
+        // 2b. Unblocked Netflix hitting redirector via stale browser DNS -> passes through to real origin!
+        await policySync.allowDomainTemporarily("netflix.com", async () => {
+          const unblockedTls = await rawHttps("/browse?_ss_unblock=1", "www.netflix.com");
+          assert.equal(unblockedTls.status, 200, "Stale-DNS HTTPS request after unblock must NOT redirect back to block portal");
+          assert.equal(unblockedTls.body, "ORIGIN_HTTPS_OK:www.netflix.com:/browse?_ss_unblock=1");
+        });
+
+        // 2c. Re-blocked Netflix -> redirects back to StudyShield portal immediately!
+        const reblockedTls = await rawHttps("/browse", "www.netflix.com");
+        assert.equal(reblockedTls.status, 302);
+        assert.equal(reblockedTls.location, `${PORTAL_URL}/?domain=netflix.com`);
       } finally {
         await new Promise((resolve) => httpsSrv.close(resolve));
+        await new Promise((resolve) => mockOriginTls.close(resolve));
       }
     }
   } finally {
     await new Promise((resolve) => httpSrv.close(resolve));
+    await new Promise((resolve) => mockOriginHttp.close(resolve));
   }
 
-  // 3. Test Windows hosts self-block apply & clean restore
+  // 3. Test Windows hosts self-block full Netflix lifecycle (block -> unblock -> re-block -> restore)
   const tmpHosts = path.join(os.tmpdir(), `studyshield-test-win-hosts-${process.pid}`);
   const origHosts = "127.0.0.1 localhost\r\n::1 localhost\r\n";
   fs.writeFileSync(tmpHosts, origHosts, "utf8");
   try {
-    const testBlock = buildWinHostsBlock(
-      new Set(["netflix.com", "tiktok.com", "studyshield-id.netlify.app"]),
-      new Set(["tiktok.com"])
-    );
-    assert.equal(applyWinHostsBlock(tmpHosts, testBlock), true);
-    const updatedHosts = fs.readFileSync(tmpHosts, "utf8");
+    const blockedState = computePolicySets({
+      approvedUnblockRows: [],
+      policyRules: [{ rule_key: "streaming", domains: ["netflix.com", "tiktok.com"], is_blocked: true }],
+      hasLiveNextDns: true,
+      hasLivePolicyRules: true,
+      ndDenylist: ["netflix.com", "tiktok.com"],
+      ndAllowlist: []
+    });
+    const blockedText = buildHostsBlock(blockedState.blocked, blockedState.allowed, { eol: "\r\n" });
+    assert.equal(applyHostsBlock(tmpHosts, blockedText, { eol: "\r\n" }), true);
+    let updatedHosts = fs.readFileSync(tmpHosts, "utf8");
     assert.ok(updatedHosts.startsWith(origHosts), "Original Windows hosts lines not preserved");
     assert.ok(updatedHosts.includes("127.0.0.1 netflix.com www.netflix.com"), "Missing IPv4 netflix.com hosts line");
     assert.ok(updatedHosts.includes("::1 netflix.com www.netflix.com"), "Missing IPv6 netflix.com hosts line");
-    assert.ok(!updatedHosts.includes("tiktok.com"), "Allowed exception leaked into Windows hosts block");
-    assert.ok(!updatedHosts.includes("studyshield-id.netlify.app"), "Portal domain leaked into Windows hosts block");
-    assert.equal(removeWinHostsBlock(tmpHosts), true);
-    assert.equal(fs.readFileSync(tmpHosts, "utf8"), origHosts, "removeWinHostsBlock did not restore original content");
+    assert.ok(updatedHosts.includes("assets.nflxext.com"), "Missing assets.nflxext.com in Windows hosts block");
+    assert.ok(updatedHosts.includes("cdn-0.nflximg.com"), "Missing cdn-0.nflximg.com in Windows hosts block");
+
+    // Unblock netflix.com -> ALL Netflix + CDN entries removed while tiktok.com stays blocked
+    const unblockedState = computePolicySets({
+      approvedUnblockRows: [{ domain: "netflix.com", status: "approved", expires_at: new Date(Date.now() + 60000).toISOString() }],
+      policyRules: [{ rule_key: "streaming", domains: ["netflix.com", "tiktok.com"], is_blocked: true }],
+      hasLiveNextDns: true,
+      hasLivePolicyRules: true,
+      ndDenylist: ["netflix.com", "tiktok.com"],
+      ndAllowlist: []
+    });
+    const unblockedText = buildHostsBlock(unblockedState.blocked, unblockedState.allowed, { eol: "\r\n" });
+    assert.equal(applyHostsBlock(tmpHosts, unblockedText, { eol: "\r\n" }), true);
+    updatedHosts = fs.readFileSync(tmpHosts, "utf8");
+    assert.ok(!updatedHosts.includes("netflix.com"), "Unblocked netflix.com leaked into Windows hosts");
+    assert.ok(!updatedHosts.includes("nflx"), "Unblocked Netflix CDN leaked into Windows hosts");
+    assert.ok(updatedHosts.includes("127.0.0.1 tiktok.com"), "Still-blocked tiktok.com disappeared from Windows hosts");
+
+    // Re-block netflix.com (ticket expired) -> restored cleanly
+    const reblockedState = computePolicySets({
+      approvedUnblockRows: [{ domain: "netflix.com", status: "approved", expires_at: new Date(Date.now() - 1000).toISOString() }],
+      policyRules: [{ rule_key: "streaming", domains: ["netflix.com", "tiktok.com"], is_blocked: true }],
+      hasLiveNextDns: true,
+      hasLivePolicyRules: true,
+      ndDenylist: ["tiktok.com"],
+      ndAllowlist: ["netflix.com", "nflxext.com"] // stale NextDNS allowlist must NOT override expired ticket!
+    });
+    const reblockedText = buildHostsBlock(reblockedState.blocked, reblockedState.allowed, { eol: "\r\n" });
+    assert.equal(applyHostsBlock(tmpHosts, reblockedText, { eol: "\r\n" }), true);
+    updatedHosts = fs.readFileSync(tmpHosts, "utf8");
+    assert.ok(updatedHosts.includes("127.0.0.1 netflix.com www.netflix.com"), "Re-blocked netflix.com missing from Windows hosts");
+    assert.ok(updatedHosts.includes("assets.nflxext.com"), "Re-blocked assets.nflxext.com missing from Windows hosts");
+
+    assert.equal(removeHostsBlock(tmpHosts), true);
+    assert.equal(fs.readFileSync(tmpHosts, "utf8"), origHosts, "removeHostsBlock did not restore original content");
   } finally {
     try { if (fs.existsSync(tmpHosts)) fs.unlinkSync(tmpHosts); } catch {}
   }
@@ -736,12 +818,6 @@ if (isPlaceholderKey(supabaseKey)) {
   console.error('  $env:SUPABASE_SERVICE_KEY="sb_secret_..."; node gateway/windows/gateway-agent-win.mjs --check');
   process.exit(1);
 }
-
-const SB_HEADERS = {
-  apikey: supabaseKey,
-  Authorization: `Bearer ${supabaseKey}`,
-  "Content-Type": "application/json"
-};
 
 function readWindowsSnapshot() {
   try {
@@ -913,7 +989,7 @@ function readOsInterfacesFast() {
   for (const [ifName, entries] of Object.entries(nets)) {
     if (!Array.isArray(entries)) continue;
     for (const e of entries) {
-      if (!e || e.family !== "IPv4" && e.family !== 4) continue;
+      if (!e || (e.family !== "IPv4" && e.family !== 4)) continue;
       if (e.address === HOTSPOT_GATEWAY_IP) {
         hotspotActive = true;
       } else if (cachedAdapterMeta.name && ifName === cachedAdapterMeta.name && !e.internal) {
@@ -1022,8 +1098,8 @@ function writeDivertState(wgList) {
     dnsOnly: isDnsOnlyMode,
     approvedIps: [...liveApprovedHotspotIps].sort(),
     ipToMac: Object.fromEntries(liveHotspotIpToMac),
-    blockedDomains: [...activeBlockedDomains].sort(),
-    allowedDomains: [...activeAllowedDomains].sort(),
+    blockedDomains: [...policySync.getBlockedDomains()].sort(),
+    allowedDomains: [...policySync.getAllowedDomains()].sort(),
     walledGardenIps: [...new Set([HOTSPOT_GATEWAY_IP, ...(wgList || [])])].sort(),
     dohBlockIps: DOH_BLOCK_IPS
   });
@@ -1094,133 +1170,25 @@ function applySelfQosPolicy(speedMbps) {
   }
 }
 
+let portalServer = null;
+let httpRedirectServer = null;
+let httpRedirectV6Server = null;
+let httpsRedirectServer = null;
+let selfHttpsRedirectV6Server = null;
+
+function closeBlockedPassthroughs() {
+  for (const srv of [httpsRedirectServer, selfHttpsRedirectV6Server]) {
+    if (srv && typeof srv.closeBlockedPassthroughs === "function") {
+      srv.closeBlockedPassthroughs(policySync.isDomainBlocked);
+    }
+  }
+}
+
 let isSyncing = false;
 let lastSeenAdapterBytes = null;
 let lastBlockSig = "";
 let lastQosRate = null;
 const lastHeartbeatById = new Map();
-let lastApprovedDomainsKey = null;
-
-async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
-  const now = Date.now();
-  let policyRules = [];
-  let hasLivePolicyRules = false;
-  try {
-    const rRes = await rulesPromise;
-    if (rRes && rRes.ok) {
-      const parsed = await rRes.json();
-      if (Array.isArray(parsed)) {
-        policyRules = parsed;
-        hasLivePolicyRules = true;
-      }
-    }
-  } catch {}
-
-  const rulesSig = JSON.stringify({
-    r: policyRules.map((r) => [r.rule_key, Boolean(r.is_blocked), r.domains]),
-    u: approvedUnblockRows
-      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
-      .map((r) => cleanHost(r.domain))
-      .sort()
-  });
-  if (lastPolicyRulesSig && rulesSig !== lastPolicyRulesSig) {
-    lastNextDnsFetchAt = 0;
-  }
-  lastPolicyRulesSig = rulesSig;
-
-  if (now - lastNextDnsFetchAt >= 15000) {
-    try {
-      let ndJson = null;
-      if (process.env.NEXTDNS_API_KEY) {
-        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
-        const res = await policyHandler({ httpMethod: "GET", headers: {} });
-        ndJson = JSON.parse(res.body || "{}");
-      } else {
-        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, { signal: AbortSignal.timeout(3000) });
-        if (res.ok) ndJson = await res.json();
-      }
-      if (ndJson && ndJson.ok) {
-        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
-        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
-        lastNextDnsFetchAt = now;
-        hasLiveNextDns = true;
-      }
-    } catch {}
-  }
-
-  const ruleBlockedRaw = new Set();
-  const rawBlocked = new Set();
-  for (const d of cachedNextDnsDenylist) rawBlocked.add(d);
-  for (const rule of policyRules) {
-    if (rule.is_blocked && Array.isArray(rule.domains)) {
-      for (const d of rule.domains) {
-        const cleaned = cleanHost(d);
-        if (!cleaned) continue;
-        ruleBlockedRaw.add(cleaned);
-        if (!(hasLiveNextDns && rule.rule_key === "custom_nextdns")) {
-          rawBlocked.add(cleaned);
-        }
-      }
-    }
-  }
-  if (!hasLiveNextDns && !hasLivePolicyRules && rawBlocked.size === 0) {
-    for (const d of DEFAULT_BLOCKED_DOMAINS) rawBlocked.add(cleanHost(d));
-  }
-
-  const ruleBlockedExpanded = expandWithCompanionDomains(ruleBlockedRaw);
-  const blocked = expandWithCompanionDomains(rawBlocked);
-
-  const liveUnblockRaw = new Set();
-  for (const row of approvedUnblockRows) {
-    if (!row.expires_at || new Date(row.expires_at).getTime() > now) {
-      const cleaned = cleanHost(row.domain);
-      if (cleaned) liveUnblockRaw.add(cleaned);
-    }
-  }
-  const liveUnblockExpanded = expandWithCompanionDomains(liveUnblockRaw);
-
-  const allowed = new Set(SAFETY_ALLOWED_SET);
-  for (const d of liveUnblockExpanded) allowed.add(d);
-  // Never let a cached NextDNS allowlist override an enforced Supabase policy_rules block
-  // once an unblock ticket has been revoked or expired!
-  for (const d of cachedNextDnsAllowlist) {
-    const cleaned = cleanHost(d);
-    if (!cleaned) continue;
-    if (matchesDomainSet(cleaned, ruleBlockedExpanded) && !matchesDomainSet(cleaned, liveUnblockExpanded)) {
-      continue;
-    }
-    allowed.add(cleaned);
-  }
-
-  activeBlockedDomains = blocked;
-  activeAllowedDomains = allowed;
-}
-
-async function syncDnsCacheIfUnblocksChanged(unblocksPromise) {
-  try {
-    const reqRes = await unblocksPromise;
-    if (!reqRes || !reqRes.ok) return { rows: [], flushed: false };
-    const rows = await reqRes.json();
-    if (!Array.isArray(rows)) return { rows: [], flushed: false };
-    const now = Date.now();
-    const activeDomains = rows
-      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
-      .map((r) => String(r.domain || "").toLowerCase().trim())
-      .filter(Boolean)
-      .sort();
-    const key = [...new Set(activeDomains)].join(",");
-    let flushed = false;
-    if (lastApprovedDomainsKey !== null && key !== lastApprovedDomainsKey) {
-      flushWinDnsAsync();
-      flushed = true;
-      console.log(`[DNS Flush] Active unblocks changed -> flushed Windows DNS cache (${key || "none"})`);
-    }
-    lastApprovedDomainsKey = key;
-    return { rows, flushed };
-  } catch {
-    return { rows: [], flushed: false };
-  }
-}
 
 async function syncGateway() {
   if (isSyncing) return;
@@ -1264,13 +1232,24 @@ async function syncGateway() {
       return;
     }
     const devices = await res.json();
-    const { rows: approvedUnblockRows, flushed } = await syncDnsCacheIfUnblocksChanged(unblocksPromise);
-    await syncPolicyDomains(approvedUnblockRows, rulesPromise);
+    const syncResult = await policySync.sync({ unblocksPromise, rulesPromise });
+
+    let hostsChanged = false;
     if (enableSelfHostBlock) {
-      const hostsText = buildWinHostsBlock(activeBlockedDomains, activeAllowedDomains);
-      const hostsChanged = applyWinHostsBlock(WIN_HOSTS_PATH, hostsText);
-      if (hostsChanged && !flushed) flushWinDnsAsync();
+      const hostsText = buildHostsBlock(syncResult.blocked, syncResult.allowed, { eol: "\r\n" });
+      hostsChanged = applyHostsBlock(WIN_HOSTS_PATH, hostsText, { eol: "\r\n", warnOnError: true });
     }
+    // CRITICAL ORDERING: ALWAYS flush Windows DNS cache AFTER Windows hosts has been written to disk!
+    if (hostsChanged || syncResult.unblocksChanged || syncResult.policyChanged) {
+      flushWinDnsSync();
+      closeBlockedPassthroughs();
+      if (syncResult.unblocksChanged) {
+        console.log(
+          `[DNS Flush] Active unblocks changed -> updated hosts & flushed Windows DNS cache (${syncResult.activeUnblocks.join(", ") || "none"})`
+        );
+      }
+    }
+
     if (!Array.isArray(devices)) {
       console.error("[Supabase Error] Unexpected registered_devices response:", devices);
       return;
@@ -1393,9 +1372,10 @@ async function syncGateway() {
 
     const modeTag = usingWinDivert ? "WinDivert" : "DNS-Fallback";
     const selfTag = enableSelfHostBlock ? " + WIN-BROWSER" : "";
+    const blockCount = policySync.getBlockedDomains().size;
     const hsSummary = hotspotActiveNow
-      ? `HOTSPOT(${modeTag}${selfTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${activeBlockedDomains.size} popups:${counters.captiveRedirects}`
-      : `HOTSPOT: OFF (${modeTag}${selfTag}) | blocks:${activeBlockedDomains.size}`;
+      ? `HOTSPOT(${modeTag}${selfTag}): ${macToIp.size} clients (${liveApprovedHotspotIps.size} approved) | blocks:${blockCount} popups:${counters.captiveRedirects}`
+      : `HOTSPOT: OFF (${modeTag}${selfTag}) | blocks:${blockCount}`;
 
     let summaryLine;
     if (selfPolicy) {
@@ -1417,12 +1397,6 @@ async function syncGateway() {
   }
 }
 
-let portalServer = null;
-let httpRedirectServer = null;
-let httpRedirectV6Server = null;
-let httpsRedirectServer = null;
-let selfHttpsRedirectV6Server = null;
-
 function cleanup() {
   console.log("\n[Shutdown] Stopping WinDivert and restoring Windows hosts/Firewall/DNS/QoS rules...");
   try { if (divertProc) divertProc.kill("SIGTERM"); } catch {}
@@ -1432,8 +1406,8 @@ function cleanup() {
   try { if (httpsRedirectServer) httpsRedirectServer.close(); } catch {}
   try { if (selfHttpsRedirectV6Server) selfHttpsRedirectV6Server.close(); } catch {}
   dnsProxy.closeAll();
-  if (removeWinHostsBlock(WIN_HOSTS_PATH)) {
-    try { execSync("ipconfig /flushdns", { stdio: "ignore", windowsHide: true }); } catch {}
+  if (removeHostsBlock(WIN_HOSTS_PATH, { warnOnError: true })) {
+    flushWinDnsSync();
     console.log("[Shutdown] Restored Windows hosts file.");
   }
   restoreHostDnsFromBackup({ verbose: true });
@@ -1508,6 +1482,7 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
     isDnsOnlyMode,
     getClientMac: (ip) => liveHotspotIpToMac.get(ip) || null,
     isUnapprovedClient: isUnapprovedHotspotClient,
+    isDomainBlocked: policySync.isDomainBlocked,
     counters
   });
   if (enableSelfHostBlock) {
@@ -1518,6 +1493,7 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
       portalUrl: PORTAL_URL,
       getGatewayIp: () => "127.0.0.1",
       isDnsOnlyMode: true,
+      isDomainBlocked: policySync.isDomainBlocked,
       counters
     });
   }
@@ -1532,6 +1508,7 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
     portalUrl: PORTAL_URL,
     getGatewayIp: () => "127.0.0.1",
     isDnsOnlyMode: true,
+    isDomainBlocked: policySync.isDomainBlocked,
     counters
   });
   selfHttpsRedirectV6Server = startHttpsRedirectServer({
@@ -1541,6 +1518,7 @@ if (enableHttpsRedirect && findOpenSslBinary()) {
     portalUrl: PORTAL_URL,
     getGatewayIp: () => "127.0.0.1",
     isDnsOnlyMode: true,
+    isDomainBlocked: policySync.isDomainBlocked,
     counters
   });
   console.log("HTTPS Mode : Windows browser auto-redirect (127.0.0.1:443) + Hotspot phones zero-cert mode");

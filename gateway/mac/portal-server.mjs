@@ -3,68 +3,24 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import { cleanHost } from "./dns-proxy.mjs";
+import { CAPTIVE_PROBE_HOSTS, cleanHost, getCanonicalServiceDomain } from "../policy.mjs";
+import {
+  NO_CACHE_HEADERS,
+  handlePolicyProxy,
+  pemCertToDer,
+  proxyUnblockedHttp,
+  sendCaptiveSuccessResponse,
+  sendRedirectResponse,
+  serveStaticWebFile
+} from "../shared.mjs";
 import { CA_CERT_PATH, ensureCampusCa } from "./https-redirector.mjs";
-import { handlePolicyProxy, serveStaticWebFile } from "../shared.mjs";
 
-function pemCertToDer(pemText) {
-  const b64 = String(pemText || "")
-    .replace(/-----BEGIN CERTIFICATE-----/g, "")
-    .replace(/-----END CERTIFICATE-----/g, "")
-    .replace(/\s+/g, "");
-  return Buffer.from(b64, "base64");
-}
-
-function sendCaptiveSuccessResponse(res, rawHost, reqUrlPath) {
-  if (rawHost === "captive.apple.com" || reqUrlPath.includes("hotspot-detect")) {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    res.end("<HTML><HEAD><TITLE>Success</TITLE></HEAD><BODY>Success</BODY></HTML>");
-    return;
-  }
-  if (rawHost === "www.msftconnecttest.com" || rawHost === "www.msftncsi.com") {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-    res.end(rawHost === "www.msftncsi.com" ? "Microsoft NCSI" : "Microsoft Connect Test");
-    return;
-  }
-  if (rawHost === "detectportal.firefox.com") {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
-    res.end("success\n");
-    return;
-  }
-  res.writeHead(204, { "Cache-Control": "no-store" });
-  res.end();
-}
+export { CAPTIVE_PROBE_HOSTS };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_DIR = path.resolve(__dirname, "../../web");
 const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
-
-export const CAPTIVE_PROBE_HOSTS = new Set([
-  "captive.apple.com",
-  "connectivitycheck.gstatic.com",
-  "clients3.google.com",
-  "clients1.google.com",
-  "connectivitycheck.android.com",
-  "connect.rom.miui.com",
-  "connectivitycheck.platform.hicloud.com",
-  "www.msftconnecttest.com",
-  "www.msftncsi.com",
-  "detectportal.firefox.com",
-  "nmcheck.gnome.org"
-]);
-
-function sendRedirectResponse(res, locationUrl) {
-  const safeHref = locationUrl.replace(/"/g, "&quot;");
-  res.writeHead(302, {
-    Location: locationUrl,
-    "Cache-Control": "no-store, no-cache, must-revalidate",
-    "Content-Type": "text/html; charset=utf-8"
-  });
-  res.end(
-    `<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=${safeHref}"><title>Redirecting to StudyShield</title></head><body>Redirecting to <a href="${safeHref}">${safeHref}</a>...</body></html>`
-  );
-}
 
 export function startLocalPortalServer({
   port = 8787,
@@ -77,6 +33,8 @@ export function startLocalPortalServer({
   isDnsOnlyMode,
   readHotspotClients,
   getLiveApprovedIps,
+  isDomainBlocked = null,
+  resolvePassthroughTarget = null,
   counters,
   recordEvent
 }) {
@@ -114,7 +72,19 @@ export function startLocalPortalServer({
           return;
         }
 
-        const blockedDomain = cleanHost(rawHost) || rawHost;
+        // If the domain was just unblocked while the browser still had a cached DNS entry
+        // pointing at our sinkhole/loopback IP, forward the HTTP request instead of re-blocking!
+        if (isDomainBlocked && !isDomainBlocked(rawHost)) {
+          console.log(`[HTTP Passthrough] ${rawIp} http://${rawHost}${req.url || "/"} (unblocked)`);
+          if (recordEvent) recordEvent("http_passthrough", `${rawIp} http://${rawHost}`);
+          await proxyUnblockedHttp(req, res, rawHost, {
+            excludedIps: [currentGatewayIp],
+            resolvePassthroughTarget
+          });
+          return;
+        }
+
+        const blockedDomain = getCanonicalServiceDomain(rawHost) || cleanHost(rawHost) || rawHost;
         const target = `${portalUrl}/?domain=${encodeURIComponent(blockedDomain)}`;
         counters.dnsHttpRedirects += 1;
         console.log(`[DNS Redirect] ${rawIp} http://${rawHost} -> ${target}`);
@@ -127,7 +97,7 @@ export function startLocalPortalServer({
       const pathname = reqUrl.pathname;
 
       if (pathname === "/portal/" || pathname === "/admin/") {
-        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search });
+        res.writeHead(302, { Location: pathname.slice(0, -1) + reqUrl.search, ...NO_CACHE_HEADERS });
         res.end();
         return;
       }

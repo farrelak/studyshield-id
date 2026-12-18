@@ -1,121 +1,32 @@
 import dgram from "node:dgram";
+import {
+  CAPTIVE_PROBE_HOSTS,
+  COMPANION_DOMAINS,
+  DEFAULT_BLOCKED_DOMAINS,
+  DOH_CANARY_DOMAINS,
+  SAFETY_ALLOWED_DOMAINS,
+  WALLED_GARDEN_HOST_SET,
+  cleanHost,
+  expandWithCompanionDomains,
+  matchesDomainSet
+} from "../policy.mjs";
+import { forwardDnsPacketToPublic } from "../shared.mjs";
+
+export {
+  CAPTIVE_PROBE_HOSTS,
+  COMPANION_DOMAINS,
+  DEFAULT_BLOCKED_DOMAINS,
+  DOH_CANARY_DOMAINS,
+  SAFETY_ALLOWED_DOMAINS,
+  WALLED_GARDEN_HOST_SET,
+  cleanHost,
+  expandWithCompanionDomains,
+  matchesDomainSet
+};
 
 export const DNS_PROXY_PORT = 1053;
 export const NEXTDNS_DOH_URL = "https://dns.nextdns.io/7c8b39";
 export const NEXTDNS_UDP_FALLBACK = "45.90.28.0";
-
-export const DEFAULT_BLOCKED_DOMAINS = [
-  "instagram.com",
-  "tiktok.com",
-  "netflix.com",
-  "roblox.com",
-  "amtso.org"
-];
-
-export const COMPANION_DOMAINS = {
-  "tiktok.com": [
-    "tiktokv.com",
-    "tiktokcdn.com",
-    "tiktokcdn-us.com",
-    "byteoversea.com",
-    "ibytedtos.com",
-    "ibyteimg.com",
-    "musical.ly"
-  ],
-  "netflix.com": ["nflxvideo.net", "nflxso.net", "nflxext.com", "nflximg.net"],
-  "youtube.com": ["youtu.be", "googlevideo.com", "ytimg.com", "youtube-nocookie.com", "youtubei.googleapis.com"],
-  "instagram.com": ["cdninstagram.com"],
-  "facebook.com": ["fbcdn.net", "fbsbx.com", "m.me"],
-  "x.com": ["twitter.com", "twimg.com", "t.co"],
-  "twitter.com": ["x.com", "twimg.com", "t.co"],
-  "discord.com": ["discordapp.com", "discord.gg", "discordapp.net", "discord.media"],
-  "roblox.com": ["rbxcdn.com", "robloxlabs.com"],
-  "steampowered.com": ["steamcommunity.com", "steamstatic.com", "steamcontent.com"],
-  "spotify.com": ["scdn.co", "spotifycdn.com"]
-};
-
-export function expandWithCompanionDomains(domainsIter) {
-  const out = new Set();
-  for (const raw of domainsIter || []) {
-    const d = cleanHost(raw);
-    if (!d) continue;
-    out.add(d);
-    const extras = COMPANION_DOMAINS[d];
-    if (extras) {
-      for (const ex of extras) out.add(ex);
-    }
-  }
-  return out;
-}
-
-export const SAFETY_ALLOWED_DOMAINS = [
-  "studyshield-id.netlify.app",
-  "szcrgwpuxbbsaejtucvi.supabase.co",
-  "cdn.jsdelivr.net",
-  "dns.nextdns.io",
-  "api.nextdns.io",
-  "captive.apple.com",
-  "connectivitycheck.gstatic.com",
-  "clients3.google.com",
-  "connectivitycheck.android.com",
-  "www.msftconnecttest.com",
-  "www.msftncsi.com",
-  "detectportal.firefox.com",
-  "nmcheck.gnome.org",
-  "president.ac.id",
-  "puis.president.ac.id",
-  "github.com",
-  "scholar.google.com"
-];
-
-export const DOH_CANARY_DOMAINS = new Set([
-  "use-application-dns.net",
-  "mask.icloud.com",
-  "mask-h2.icloud.com"
-]);
-
-export const CAPTIVE_PROBE_HOSTS = new Set([
-  "captive.apple.com",
-  "connectivitycheck.gstatic.com",
-  "clients3.google.com",
-  "clients1.google.com",
-  "connectivitycheck.android.com",
-  "connect.rom.miui.com",
-  "connectivitycheck.platform.hicloud.com",
-  "www.msftconnecttest.com",
-  "www.msftncsi.com",
-  "detectportal.firefox.com",
-  "nmcheck.gnome.org"
-]);
-
-export const WALLED_GARDEN_HOST_SET = new Set([
-  "studyshield-id.netlify.app",
-  "szcrgwpuxbbsaejtucvi.supabase.co",
-  "cdn.jsdelivr.net",
-  "dns.nextdns.io",
-  "api.nextdns.io"
-]);
-
-export function cleanHost(raw) {
-  return String(raw || "")
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .split("/")[0]
-    .split(":")[0]
-    .replace(/\.+$/, "")
-    .trim();
-}
-
-export function matchesDomainSet(hostname, domainSet) {
-  const host = cleanHost(hostname);
-  if (!host || !domainSet || domainSet.size === 0) return false;
-  if (domainSet.has(host)) return true;
-  for (const d of domainSet) {
-    if (d && host.endsWith("." + d)) return true;
-  }
-  return false;
-}
 
 export function parseDnsQuery(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
@@ -247,6 +158,44 @@ export function hasZeroIpv4Answer(replyBuf, questionEnd) {
   return extractIpv4AnswersFromDns(replyBuf, questionEnd).includes("0.0.0.0");
 }
 
+export function hasZeroIpv6Answer(replyBuf, questionEnd) {
+  if (!Buffer.isBuffer(replyBuf) || replyBuf.length < Math.max(12, questionEnd)) return false;
+  const ancount = replyBuf.readUInt16BE(6);
+  let off = questionEnd;
+  for (let i = 0; i < ancount && off < replyBuf.length; i++) {
+    let steps = 0;
+    while (off < replyBuf.length && steps++ < 128) {
+      const len = replyBuf[off];
+      if (len === 0) {
+        off += 1;
+        break;
+      }
+      if ((len & 0xc0) === 0xc0) {
+        off += 2;
+        break;
+      }
+      off += 1 + len;
+    }
+    if (off + 10 > replyBuf.length) break;
+    const rtype = replyBuf.readUInt16BE(off);
+    const rdlen = replyBuf.readUInt16BE(off + 8);
+    off += 10;
+    if (off + rdlen > replyBuf.length) break;
+    if (rtype === 28 && rdlen === 16) {
+      let allZero = true;
+      for (let b = 0; b < 16; b++) {
+        if (replyBuf[off + b] !== 0) {
+          allZero = false;
+          break;
+        }
+      }
+      if (allZero) return true;
+    }
+    off += rdlen;
+  }
+  return false;
+}
+
 export function clampDnsResponseTtls(replyBuf, questionEnd, maxTtl = 5) {
   if (!Buffer.isBuffer(replyBuf) || replyBuf.length < Math.max(12, questionEnd)) return replyBuf;
   const out = Buffer.from(replyBuf);
@@ -324,9 +273,12 @@ export function createDnsProxyController({
   getGatewayIp,
   isHotspotActive,
   isDomainBlocked,
+  isDomainAllowed = null,
   shouldInterceptCaptiveProbe = null,
   onWalledGardenIp,
   onResolvedDomainIps = null,
+  forwardUpstream = forwardDnsToUpstream,
+  forwardPublicUnfiltered = forwardDnsPacketToPublic,
   counters,
   recordEvent
 }) {
@@ -381,9 +333,27 @@ export function createDnsProxyController({
         return;
       }
 
-      const upstreamReply = await forwardDnsToUpstream(msg, parsed.qname);
+      const explicitlyAllowed = Boolean(isDomainAllowed && isDomainAllowed(parsed.qname));
+      let upstreamReply = null;
+
+      if (explicitlyAllowed) {
+        // Bypass NextDNS completely for explicitly allowed domains (active unblocks, suspended rules,
+        // safety allowlist) so 5-30s NextDNS edge propagation lag or Parental Control never returns 0.0.0.0/::!
+        upstreamReply = await forwardPublicUnfiltered(msg);
+        if (upstreamReply) {
+          if (recordEvent) recordEvent("dns_allowed_direct", `${rinfo.address} -> ${parsed.qname}`);
+        } else {
+          upstreamReply = await forwardUpstream(msg, parsed.qname);
+        }
+      } else {
+        upstreamReply = await forwardUpstream(msg, parsed.qname);
+      }
+
       if (upstreamReply) {
-        if (parsed.qtype === 1 && hasZeroIpv4Answer(upstreamReply, parsed.questionEnd)) {
+        const isZeroV4 = parsed.qtype === 1 && hasZeroIpv4Answer(upstreamReply, parsed.questionEnd);
+        const isZeroV6 = parsed.qtype === 28 && hasZeroIpv6Answer(upstreamReply, parsed.questionEnd);
+
+        if (isZeroV4 && !explicitlyAllowed) {
           const sinkIp = getGatewayIp();
           const reply = buildDnsSinkholeResponse(msg, parsed, sinkIp, 2);
           sock.send(reply, rinfo.port, rinfo.address);
@@ -392,6 +362,11 @@ export function createDnsProxyController({
           if (recordEvent) recordEvent("dns_sinkhole_upstream", `${rinfo.address} -> ${parsed.qname} => ${sinkIp}`);
           return;
         }
+        if ((isZeroV4 || isZeroV6) && explicitlyAllowed) {
+          const retryPublic = await forwardPublicUnfiltered(msg);
+          if (retryPublic) upstreamReply = retryPublic;
+        }
+
         if (counters) counters.dnsUpstreamForwards += 1;
         const resolvedIps = extractIpv4AnswersFromDns(upstreamReply, parsed.questionEnd);
         if (WALLED_GARDEN_HOST_SET.has(parsed.qname.toLowerCase()) && onWalledGardenIp) {

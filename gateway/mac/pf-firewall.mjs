@@ -1,28 +1,14 @@
 import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
+import { DOH_BLOCK_IPS } from "../policy.mjs";
 import { DNS_PROXY_PORT } from "./dns-proxy.mjs";
 import { HTTPS_REDIRECT_PORT } from "./https-redirector.mjs";
+
+export { DOH_BLOCK_IPS };
 
 export const PF_ANCHOR_NAME = "studyshield";
 export const MAIN_PF_CONF_PATH = "/tmp/studyshield_main_pf.conf";
 export const ANCHOR_PF_CONF_PATH = "/tmp/studyshield_anchor_pf.conf";
-
-export const DOH_BLOCK_IPS = [
-  "8.8.8.8",
-  "8.8.4.4",
-  "1.1.1.1",
-  "1.0.0.1",
-  "9.9.9.9",
-  "149.112.112.112",
-  "208.67.222.222",
-  "208.67.220.220",
-  "104.16.248.249",
-  "104.16.249.249",
-  "94.140.14.14",
-  "94.140.15.15",
-  "185.228.168.9",
-  "185.228.169.9"
-];
 
 export function getBridgeMembers(iface) {
   try {
@@ -132,7 +118,7 @@ export function buildPfAnchorConf({
     `table <ss_doh_block> const { ${DOH_BLOCK_IPS.join(", ")} }`
   ];
   if (blockedIpList.length > 0) {
-    tableLines.push(`table <ss_blocked_ips> persist { ${blockedIpList.join(", ")} }`);
+    tableLines.push(`table <ss_blocked_ips> const { ${blockedIpList.join(", ")} }`);
   }
   if (!dnsOnly && approvedClients.length > 0) {
     tableLines.push(`table <ss_approved> const { ${approvedClients.map((c) => c.ip).join(", ")} }`);
@@ -246,9 +232,21 @@ export function buildPfAnchorConf({
   return [...tableLines, ...natLines, ...rdrLines, ...dummynetLines, ...filterLines].join("\n") + "\n";
 }
 
-export function applyPfAnchor(anchorConf, { hotspotActive = false, gatewayIp = "192.168.2.1", flushSubnetOnFirstLoad = false } = {}) {
+export function flushBlockedIpsTable() {
+  try {
+    execSync(`pfctl -a ${PF_ANCHOR_NAME} -t ss_blocked_ips -T flush 2>/dev/null || true`, { stdio: "ignore" });
+  } catch {}
+}
+
+export function applyPfAnchor(
+  anchorConf,
+  { hotspotActive = false, gatewayIp = "192.168.2.1", flushSubnetOnFirstLoad = false, hasBlockedIps = false } = {}
+) {
   fs.writeFileSync(ANCHOR_PF_CONF_PATH, anchorConf, "utf8");
   execSync(`pfctl -a ${PF_ANCHOR_NAME} -f ${ANCHOR_PF_CONF_PATH} 2>/dev/null`);
+  if (!hasBlockedIps) {
+    flushBlockedIpsTable();
+  }
   if (flushSubnetOnFirstLoad && hotspotActive) {
     const gwParts = String(gatewayIp || "192.168.2.1").split(".");
     const hotspotSubnet = gwParts.length === 4 ? `${gwParts[0]}.${gwParts[1]}.${gwParts[2]}.0/24` : "192.168.2.0/24";

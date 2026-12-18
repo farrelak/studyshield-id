@@ -2,17 +2,20 @@
 import { execSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { applyHostsBlock, buildHostsBlock, removeHostsBlock } from "../hosts.mjs";
+import { cleanHost, computePolicySets, createPolicySyncController } from "../policy.mjs";
 import {
-  DEFAULT_BLOCKED_DOMAINS,
-  SAFETY_ALLOWED_DOMAINS,
-  cleanHost,
-  createDnsProxyController,
-  expandWithCompanionDomains,
-  matchesDomainSet
-} from "./dns-proxy.mjs";
+  DEFAULT_NEXTDNS_PROFILE_ID,
+  DEFAULT_SUPABASE_URL,
+  ENV_LOCAL_PATH,
+  PORTAL_URL,
+  createWalledGardenResolver,
+  isPlaceholderKey,
+  loadEnvLocalFile,
+  normalizeMac
+} from "../shared.mjs";
+import { createDnsProxyController } from "./dns-proxy.mjs";
 import { ensureMacSystemTrustCa, startHttpsRedirectServer } from "./https-redirector.mjs";
 import {
   addWalledGardenIpToPf,
@@ -26,26 +29,15 @@ import {
   readPfLabelBytes
 } from "./pf-firewall.mjs";
 import { startLocalPortalServer } from "./portal-server.mjs";
-import {
-  DEFAULT_NEXTDNS_PROFILE_ID,
-  DEFAULT_SUPABASE_URL,
-  ENV_LOCAL_PATH,
-  PORTAL_URL,
-  createWalledGardenResolver,
-  isPlaceholderKey,
-  loadEnvLocalFile,
-  normalizeMac
-} from "../shared.mjs";
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+export { computePolicySets };
+
 const require = createRequire(import.meta.url);
 const { handler: policyHandler } = require("../../netlify/functions/policy.js");
 
 const STATUS_JSON_PATH = "/tmp/studyshield_status.json";
 const POLL_INTERVAL_MS = 1000;
 const HOSTS_FILE_PATH = "/etc/hosts";
-const HOSTS_BEGIN_MARKER = "# BEGIN STUDYSHIELD-SELF";
-const HOSTS_END_MARKER = "# END STUDYSHIELD-SELF";
 
 loadEnvLocalFile();
 
@@ -195,14 +187,14 @@ if (isCheckMode) {
   await runCheck();
 }
 
-const SAFETY_ALLOWED_SET = new Set(SAFETY_ALLOWED_DOMAINS.map(cleanHost));
-let activeBlockedDomains = expandWithCompanionDomains(DEFAULT_BLOCKED_DOMAINS);
-let activeAllowedDomains = new Set(SAFETY_ALLOWED_SET);
-let cachedNextDnsDenylist = [];
-let cachedNextDnsAllowlist = [];
-let lastNextDnsFetchAt = 0;
-let lastPolicyRulesSig = "";
-let hasLiveNextDns = false;
+const policySync = createPolicySyncController({
+  supabaseUrl,
+  sbHeaders: SB_HEADERS,
+  policyHandler,
+  portalUrl: PORTAL_URL,
+  nextDnsProfileId: DEFAULT_NEXTDNS_PROFILE_ID
+});
+
 let liveApprovedIps = new Set();
 let lastHotspotDiagKey = "";
 const resolvedDomainIps = new Map();
@@ -218,8 +210,10 @@ const counters = {
   dnsUpstreamForwards: 0,
   captiveRedirects: 0,
   dnsHttpRedirects: 0,
-  httpsRedirects: 0
+  httpsRedirects: 0,
+  httpsPassthroughs: 0
 };
+
 let httpPortalServer = null;
 let selfHttpRedirectServer = null;
 let selfHttpV6RedirectServer = null;
@@ -233,12 +227,43 @@ function recordEvent(kind, detail) {
   if (recentEvents.length > 25) recentEvents.shift();
 }
 
-function isDomainBlocked(hostname) {
-  const host = cleanHost(hostname);
-  if (!host) return false;
-  if (matchesDomainSet(host, SAFETY_ALLOWED_SET)) return false;
-  if (matchesDomainSet(host, activeAllowedDomains)) return false;
-  return matchesDomainSet(host, activeBlockedDomains);
+function flushMacDnsCache() {
+  try {
+    // SIGHUP flushes mDNSResponder cache and reloads /etc/hosts in-place without dropping the daemon socket
+    execSync("dscacheutil -flushcache 2>/dev/null || true; killall -HUP mDNSResponder 2>/dev/null || true", {
+      stdio: "ignore"
+    });
+  } catch {}
+}
+
+function closeBlockedPassthroughs() {
+  for (const srv of [httpsRedirectServer, selfHttpsRedirectServer, selfHttpsV6RedirectServer]) {
+    if (srv && typeof srv.closeBlockedPassthroughs === "function") {
+      srv.closeBlockedPassthroughs(policySync.isDomainBlocked);
+    }
+  }
+}
+
+export function computeBlockedDomainIps(resolvedMap, isBlockedFn, wgExactSet, currentGatewayIp) {
+  // Exclude IPs currently associated with any allowed domain so shared CDN IPs never break unblocked sites
+  const allowedIps = new Set();
+  for (const [dom, ipSet] of resolvedMap.entries()) {
+    if (!isBlockedFn(dom)) {
+      for (const ip of ipSet) allowedIps.add(ip);
+    }
+  }
+
+  const blockedIps = new Set();
+  for (const [dom, ipSet] of resolvedMap.entries()) {
+    if (isBlockedFn(dom)) {
+      for (const ip of ipSet) {
+        if (ip && ip !== currentGatewayIp && !wgExactSet.has(ip) && !allowedIps.has(ip)) {
+          blockedIps.add(ip);
+        }
+      }
+    }
+  }
+  return blockedIps;
 }
 
 const walledGarden = createWalledGardenResolver({
@@ -250,7 +275,8 @@ const walledGarden = createWalledGardenResolver({
 const dnsProxy = createDnsProxyController({
   getGatewayIp: () => gatewayIp,
   isHotspotActive: () => isInterfaceActive(HOTSPOT_IFACE),
-  isDomainBlocked,
+  isDomainBlocked: policySync.isDomainBlocked,
+  isDomainAllowed: policySync.isDomainAllowed,
   onWalledGardenIp: (ip) => {
     if (!walledGarden.cached.has(ip)) {
       walledGarden.cached.add(ip);
@@ -327,545 +353,357 @@ const lastHeartbeatById = new Map();
 let previousApprovedIps = new Set();
 let selfWasApproved = false;
 let lastAnchorConf = "";
-let lastApprovedDomainsKey = null;
 
-function flushMacDnsCache() {
-  try {
-    execSync(
-      "dscacheutil -flushcache 2>/dev/null || true; killall -HUP mDNSResponder 2>/dev/null || true; killall mDNSResponder 2>/dev/null || true",
-      { stdio: "ignore" }
-    );
-  } catch {}
-}
-
-export function computePolicySets({
-  approvedUnblockRows,
-  policyRules,
-  hasLiveNextDns: liveNextDns,
-  hasLivePolicyRules,
-  ndDenylist,
-  ndAllowlist,
-  now = Date.now()
-}) {
-  const ruleBlockedRaw = new Set();
-  const rawBlocked = new Set();
-  for (const d of ndDenylist) {
-    const cleaned = cleanHost(d);
-    if (cleaned) rawBlocked.add(cleaned);
+function applySelfHostsAndFlush(syncResult) {
+  let hostsChanged = false;
+  if (enableSelfHostBlock) {
+    const blockText = buildHostsBlock(syncResult.blocked, syncResult.allowed, { eol: "\n" });
+    hostsChanged = applyHostsBlock(HOSTS_FILE_PATH, blockText, { eol: "\n" });
   }
-  for (const rule of policyRules) {
-    if (rule.is_blocked && Array.isArray(rule.domains)) {
-      for (const d of rule.domains) {
-        const cleaned = cleanHost(d);
-        if (!cleaned) continue;
-        ruleBlockedRaw.add(cleaned);
-        if (!(liveNextDns && rule.rule_key === "custom_nextdns")) {
-          rawBlocked.add(cleaned);
-        }
-      }
+  // CRITICAL ORDERING: ALWAYS flush macOS DNS cache AFTER /etc/hosts has been written to disk!
+  if (hostsChanged || syncResult.unblocksChanged || syncResult.policyChanged) {
+    flushMacDnsCache();
+    closeBlockedPassthroughs();
+    if (syncResult.unblocksChanged) {
+      console.log(
+        `[DNS Flush] Active unblocks changed -> updated hosts & flushed macOS DNS cache (${syncResult.activeUnblocks.join(", ") || "none"})`
+      );
     }
   }
-  if (!liveNextDns && !hasLivePolicyRules && rawBlocked.size === 0) {
-    for (const d of DEFAULT_BLOCKED_DOMAINS) rawBlocked.add(cleanHost(d));
-  }
-
-  const ruleBlockedExpanded = expandWithCompanionDomains(ruleBlockedRaw);
-  const blocked = expandWithCompanionDomains(rawBlocked);
-
-  const liveUnblockRaw = new Set();
-  for (const row of approvedUnblockRows) {
-    if (!row.expires_at || new Date(row.expires_at).getTime() > now) {
-      const cleaned = cleanHost(row.domain);
-      if (cleaned) liveUnblockRaw.add(cleaned);
-    }
-  }
-  const liveUnblockExpanded = expandWithCompanionDomains(liveUnblockRaw);
-
-  const allowed = new Set(SAFETY_ALLOWED_SET);
-  for (const d of liveUnblockExpanded) allowed.add(d);
-  // Never let a stale 60s NextDNS allowlist cache override an enforced Supabase policy_rules block
-  // after a ticket has been revoked or expired!
-  for (const d of ndAllowlist) {
-    const cleaned = cleanHost(d);
-    if (!cleaned) continue;
-    if (matchesDomainSet(cleaned, ruleBlockedExpanded) && !matchesDomainSet(cleaned, liveUnblockExpanded)) {
-      continue;
-    }
-    allowed.add(cleaned);
-  }
-  return { blocked, allowed };
-}
-
-async function syncPolicyDomains(approvedUnblockRows, rulesPromise) {
-  const now = Date.now();
-  let policyRules = [];
-  let hasLivePolicyRules = false;
-  try {
-    const rRes = await rulesPromise;
-    if (rRes && rRes.ok) {
-      const parsed = await rRes.json();
-      if (Array.isArray(parsed)) {
-        policyRules = parsed;
-        hasLivePolicyRules = true;
-      }
-    }
-  } catch {}
-
-  const rulesSig = JSON.stringify({
-    r: policyRules.map((r) => [r.rule_key, Boolean(r.is_blocked), r.domains]),
-    u: approvedUnblockRows
-      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
-      .map((r) => cleanHost(r.domain))
-      .sort()
-  });
-  if (lastPolicyRulesSig && rulesSig !== lastPolicyRulesSig) {
-    lastNextDnsFetchAt = 0;
-  }
-  lastPolicyRulesSig = rulesSig;
-
-  if (now - lastNextDnsFetchAt >= 15000) {
-    try {
-      let ndJson = null;
-      if (process.env.NEXTDNS_API_KEY) {
-        process.env.NEXTDNS_PROFILE_ID = process.env.NEXTDNS_PROFILE_ID || DEFAULT_NEXTDNS_PROFILE_ID;
-        const res = await policyHandler({ httpMethod: "GET", headers: {} });
-        ndJson = JSON.parse(res.body || "{}");
-      } else {
-        const res = await fetch(`${PORTAL_URL}/.netlify/functions/policy?t=${now}`, {
-          signal: AbortSignal.timeout(3000)
-        });
-        if (res.ok) ndJson = await res.json();
-      }
-      if (ndJson && ndJson.ok) {
-        cachedNextDnsDenylist = (ndJson.denylist || []).map(cleanHost).filter(Boolean);
-        cachedNextDnsAllowlist = (ndJson.allowlist || []).map(cleanHost).filter(Boolean);
-        lastNextDnsFetchAt = now;
-        hasLiveNextDns = true;
-      }
-    } catch {}
-  }
-
-  const { blocked, allowed } = computePolicySets({
-    approvedUnblockRows,
-    policyRules,
-    hasLiveNextDns,
-    hasLivePolicyRules,
-    ndDenylist: cachedNextDnsDenylist,
-    ndAllowlist: cachedNextDnsAllowlist,
-    now
-  });
-  activeBlockedDomains = blocked;
-  activeAllowedDomains = allowed;
-}
-
-async function syncUnblockFeed(unblocksPromise) {
-  try {
-    const reqRes = await unblocksPromise;
-    if (!reqRes || !reqRes.ok) return { rows: [], flushed: false };
-    const rows = await reqRes.json();
-    if (!Array.isArray(rows)) return { rows: [], flushed: false };
-    const now = Date.now();
-    const activeDomains = rows
-      .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > now)
-      .map((r) => String(r.domain || "").toLowerCase().trim())
-      .filter(Boolean)
-      .sort();
-    const key = [...new Set(activeDomains)].join(",");
-    let flushed = false;
-    if (lastApprovedDomainsKey !== null && key !== lastApprovedDomainsKey) {
-      flushMacDnsCache();
-      flushed = true;
-      console.log(`[DNS Flush] Active unblocks changed -> flushed macOS DNS cache (${key || "none"})`);
-    }
-    lastApprovedDomainsKey = key;
-    return { rows, flushed };
-  } catch {
-    return { rows: [], flushed: false };
-  }
+  return hostsChanged;
 }
 
 async function syncGateway() {
   if (isSyncing) return;
   isSyncing = true;
   try {
-  const selfInfo = detectSelfInterface();
-  const hotspotActive = isInterfaceActive(HOTSPOT_IFACE);
-  let hotspotMembers = [];
+    const selfInfo = detectSelfInterface();
+    const hotspotActive = isInterfaceActive(HOTSPOT_IFACE);
+    let hotspotMembers = [];
 
-  if (hotspotActive) {
-    gatewayIp = getGatewayIp(HOTSPOT_IFACE);
-    dnsProxy.ensureHotspotSocket(gatewayIp);
-    try {
-      const fwd = execSync("sysctl -n net.inet.ip.forwarding 2>/dev/null || true", { encoding: "utf8" }).trim();
-      if (fwd === "0") {
-        execSync("sysctl -w net.inet.ip.forwarding=1 2>/dev/null || true", { stdio: "ignore" });
-        console.log(`[Gateway] Enabled net.inet.ip.forwarding=1 for ${HOTSPOT_IFACE}`);
+    if (hotspotActive) {
+      gatewayIp = getGatewayIp(HOTSPOT_IFACE);
+      dnsProxy.ensureHotspotSocket(gatewayIp);
+      try {
+        const fwd = execSync("sysctl -n net.inet.ip.forwarding 2>/dev/null || true", { encoding: "utf8" }).trim();
+        if (fwd === "0") {
+          execSync("sysctl -w net.inet.ip.forwarding=1 2>/dev/null || true", { stdio: "ignore" });
+          console.log(`[Gateway] Enabled net.inet.ip.forwarding=1 for ${HOTSPOT_IFACE}`);
+        }
+      } catch {}
+      hotspotMembers = getBridgeMembers(HOTSPOT_IFACE);
+      const diagKey = `${gatewayIp}:${hotspotMembers.join(",")}`;
+      if (diagKey !== lastHotspotDiagKey) {
+        lastHotspotDiagKey = diagKey;
+        console.log(`[Hotspot] ${HOTSPOT_IFACE} (${gatewayIp}) members: ${hotspotMembers.join(", ") || "none"}`);
+        if (hotspotMembers.length === 0) {
+          console.warn(`[Hotspot Warning] ${HOTSPOT_IFACE} has no member interfaces yet.`);
+        }
       }
-    } catch {}
-    hotspotMembers = getBridgeMembers(HOTSPOT_IFACE);
-    const diagKey = `${gatewayIp}:${hotspotMembers.join(",")}`;
-    if (diagKey !== lastHotspotDiagKey) {
-      lastHotspotDiagKey = diagKey;
-      console.log(`[Hotspot] ${HOTSPOT_IFACE} (${gatewayIp}) members: ${hotspotMembers.join(", ") || "none"}`);
-      if (hotspotMembers.length === 0) {
-        console.warn(`[Hotspot Warning] ${HOTSPOT_IFACE} has no member interfaces yet.`);
-      }
+    } else if (dnsProxy.closeHotspotSocket()) {
+      lastHotspotDiagKey = "";
     }
-  } else if (dnsProxy.closeHotspotSocket()) {
-    lastHotspotDiagKey = "";
-  }
 
-  const { macToIp } = hotspotActive ? readHotspotClients(HOTSPOT_IFACE) : { macToIp: new Map() };
-  const kernelBytesMap = readPfLabelBytes();
+    const { macToIp } = hotspotActive ? readHotspotClients(HOTSPOT_IFACE) : { macToIp: new Map() };
+    const kernelBytesMap = readPfLabelBytes();
 
-  const unblocksPromise = fetch(
-    `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
-    { headers: SB_HEADERS }
-  ).catch(() => null);
-  const rulesPromise = fetch(
-    `${supabaseUrl}/rest/v1/policy_rules?select=rule_key,domains,is_blocked`,
-    { headers: SB_HEADERS }
-  ).catch(() => null);
+    const unblocksPromise = fetch(
+      `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
+      { headers: SB_HEADERS }
+    ).catch(() => null);
+    const rulesPromise = fetch(
+      `${supabaseUrl}/rest/v1/policy_rules?select=rule_key,domains,is_blocked`,
+      { headers: SB_HEADERS }
+    ).catch(() => null);
 
-  const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => "");
-    console.error(`[Supabase Auth Error] HTTP ${res.status}: ${errText || res.statusText} — check SUPABASE_SERVICE_KEY!`);
-    return;
-  }
-  const devices = await res.json();
-  const { rows: approvedUnblockRows, flushed } = await syncUnblockFeed(unblocksPromise);
-  await syncPolicyDomains(approvedUnblockRows, rulesPromise);
-  if (enableSelfHostBlock) {
-    const blockText = buildSelfHostsBlock(activeBlockedDomains, activeAllowedDomains);
-    const hostsChanged = applyHostsBlock(HOSTS_FILE_PATH, blockText);
-    if (hostsChanged && !flushed) flushMacDnsCache();
-  }
-  if (!Array.isArray(devices)) {
-    console.error("[Supabase Error] Unexpected registered_devices response:", devices);
-    return;
-  }
+    const res = await fetch(`${supabaseUrl}/rest/v1/registered_devices?select=*`, { headers: SB_HEADERS });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      console.error(`[Supabase Auth Error] HTTP ${res.status}: ${errText || res.statusText} — check SUPABASE_SERVICE_KEY!`);
+      return;
+    }
+    const devices = await res.json();
+    const syncResult = await policySync.sync({ unblocksPromise, rulesPromise });
+    applySelfHostsAndFlush(syncResult);
 
-  const approvedClients = [];
-  const tetherBlockedDevices = [];
-  let selfPolicy = null;
+    if (!Array.isArray(devices)) {
+      console.error("[Supabase Error] Unexpected registered_devices response:", devices);
+      return;
+    }
 
-  for (const dev of devices) {
-    const mac = normalizeMac(dev.mac_address);
-    const isSelfDevice = Boolean(selfInfo.ip && selfInfo.macs.includes(mac));
-    const liveIp = isSelfDevice ? selfInfo.ip : (hotspotActive ? macToIp.get(mac) || null : null);
-    let usedMb = Number(dev.used_mb || 0);
-    const quotaMb = Number(dev.quota_mb || 3072);
-    let isThrottled = Boolean(dev.is_throttled);
-    let needsPatch = false;
-    const patch = {};
+    const approvedClients = [];
+    const tetherBlockedDevices = [];
+    let selfPolicy = null;
 
-    if (liveIp && dev.last_ip !== liveIp) {
-      patch.last_ip = liveIp;
-      patch.last_seen = new Date().toISOString();
-      needsPatch = true;
-    } else if (!liveIp && dev.last_ip !== null) {
-      const gwPrefix = gatewayIp.split(".").slice(0, 3).join(".") + ".";
-      const ownedByThisMac = dev.last_ip.startsWith(gwPrefix) || (selfInfo.ip && dev.last_ip === selfInfo.ip);
-      const staleAcrossAllGateways = !dev.last_seen || Date.now() - new Date(dev.last_seen).getTime() > 30000;
-      if (ownedByThisMac || staleAcrossAllGateways) {
-        patch.last_ip = null;
+    for (const dev of devices) {
+      const mac = normalizeMac(dev.mac_address);
+      const isSelfDevice = Boolean(selfInfo.ip && selfInfo.macs.includes(mac));
+      const liveIp = isSelfDevice ? selfInfo.ip : (hotspotActive ? macToIp.get(mac) || null : null);
+      let usedMb = Number(dev.used_mb || 0);
+      const quotaMb = Number(dev.quota_mb || 3072);
+      let isThrottled = Boolean(dev.is_throttled);
+      let needsPatch = false;
+      const patch = {};
+
+      if (liveIp && dev.last_ip !== liveIp) {
+        patch.last_ip = liveIp;
+        patch.last_seen = new Date().toISOString();
+        needsPatch = true;
+      } else if (!liveIp && dev.last_ip !== null) {
+        const gwPrefix = gatewayIp.split(".").slice(0, 3).join(".") + ".";
+        const ownedByThisMac = dev.last_ip.startsWith(gwPrefix) || (selfInfo.ip && dev.last_ip === selfInfo.ip);
+        const staleAcrossAllGateways = !dev.last_seen || Date.now() - new Date(dev.last_seen).getTime() > 30000;
+        if (ownedByThisMac || staleAcrossAllGateways) {
+          patch.last_ip = null;
+          needsPatch = true;
+        }
+      }
+
+      if (liveIp && tetherSuspectedIps.has(liveIp) && !dev.tether_suspected) {
+        patch.tether_suspected = true;
         needsPatch = true;
       }
-    }
 
-    if (liveIp && tetherSuspectedIps.has(liveIp) && !dev.tether_suspected) {
-      patch.tether_suspected = true;
-      needsPatch = true;
-    }
+      if (liveIp && kernelBytesMap.has(liveIp)) {
+        const currentTotal = kernelBytesMap.get(liveIp);
+        const prevTotal = lastSeenKernelBytes.get(liveIp) || 0;
+        const deltaBytes = currentTotal >= prevTotal ? currentTotal - prevTotal : currentTotal;
+        lastSeenKernelBytes.set(liveIp, currentTotal);
 
-    if (liveIp && kernelBytesMap.has(liveIp)) {
-      const currentTotal = kernelBytesMap.get(liveIp);
-      const prevTotal = lastSeenKernelBytes.get(liveIp) || 0;
-      const deltaBytes = currentTotal >= prevTotal ? currentTotal - prevTotal : currentTotal;
-      lastSeenKernelBytes.set(liveIp, currentTotal);
+        if (deltaBytes > 0) {
+          usedMb = Number((usedMb + deltaBytes / (1024 * 1024)).toFixed(3));
+          patch.used_mb = usedMb;
+          needsPatch = true;
+        }
+      }
 
-      if (deltaBytes > 0) {
-        usedMb = Number((usedMb + deltaBytes / (1024 * 1024)).toFixed(3));
-        patch.used_mb = usedMb;
+      if (usedMb >= quotaMb && !isThrottled) {
+        isThrottled = true;
+        patch.is_throttled = true;
+        needsPatch = true;
+      } else if (usedMb < quotaMb && isThrottled) {
+        isThrottled = false;
+        patch.is_throttled = false;
         needsPatch = true;
       }
-    }
 
-    if (usedMb >= quotaMb && !isThrottled) {
-      isThrottled = true;
-      patch.is_throttled = true;
-      needsPatch = true;
-    } else if (usedMb < quotaMb && isThrottled) {
-      isThrottled = false;
-      patch.is_throttled = false;
-      needsPatch = true;
-    }
-
-    if (liveIp && Date.now() - (lastHeartbeatById.get(dev.id) || 0) >= 10000) {
-      needsPatch = true;
-    }
-
-    if (needsPatch) {
-      const nowIso = new Date().toISOString();
-      if (liveIp) {
-        patch.last_seen = nowIso;
-        lastHeartbeatById.set(dev.id, Date.now());
+      if (liveIp && Date.now() - (lastHeartbeatById.get(dev.id) || 0) >= 10000) {
+        needsPatch = true;
       }
-      patch.updated_at = nowIso;
-      await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
-        method: "PATCH",
-        headers: SB_HEADERS,
-        body: JSON.stringify(patch)
-      });
-    }
 
-    const isTetherSuspected = Boolean(dev.tether_suspected) || Boolean(liveIp && tetherSuspectedIps.has(liveIp));
-    const blockedByTether = isTetherSuspected && dev.tether_policy === "block";
+      if (needsPatch) {
+        const nowIso = new Date().toISOString();
+        if (liveIp) {
+          patch.last_seen = nowIso;
+          lastHeartbeatById.set(dev.id, Date.now());
+        }
+        patch.updated_at = nowIso;
+        await fetch(`${supabaseUrl}/rest/v1/registered_devices?id=eq.${dev.id}`, {
+          method: "PATCH",
+          headers: SB_HEADERS,
+          body: JSON.stringify(patch)
+        });
+      }
 
-    if (isSelfDevice) {
-      selfPolicy = {
-        mac,
-        ip: selfInfo.ip,
-        iface: selfInfo.iface,
-        status: dev.status,
-        blockedByTether,
-        speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
-        usedMb,
-        quotaMb
-      };
-    } else if (dev.status === "approved" && liveIp) {
-      if (blockedByTether) {
-        tetherBlockedDevices.push(`${liveIp} (${mac})`);
-      } else {
-        approvedClients.push({
+      const isTetherSuspected = Boolean(dev.tether_suspected) || Boolean(liveIp && tetherSuspectedIps.has(liveIp));
+      const blockedByTether = isTetherSuspected && dev.tether_policy === "block";
+
+      if (isSelfDevice) {
+        selfPolicy = {
           mac,
-          ip: liveIp,
+          ip: selfInfo.ip,
+          iface: selfInfo.iface,
+          status: dev.status,
+          blockedByTether,
           speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
           usedMb,
           quotaMb
-        });
-      }
-    }
-  }
-
-  approvedClients.sort((a, b) => a.ip.localeCompare(b.ip));
-
-  const currentApprovedIps = new Set(approvedClients.map((c) => c.ip));
-  const newlyApprovedIps = [];
-  for (const oldIp of previousApprovedIps) {
-    if (!currentApprovedIps.has(oldIp)) killPfStates(oldIp);
-  }
-  for (const newIp of currentApprovedIps) {
-    if (!previousApprovedIps.has(newIp)) newlyApprovedIps.push(newIp);
-  }
-  previousApprovedIps = currentApprovedIps;
-  liveApprovedIps = currentApprovedIps;
-
-  const walledGardenEntries = await walledGarden.resolveIps(selfInfo.gateway);
-  const wgExactSet = new Set(walledGardenEntries);
-  const currentBlockedDomainIps = new Set();
-  for (const [dom, ipSet] of resolvedDomainIps.entries()) {
-    if (isDomainBlocked(dom)) {
-      for (const ip of ipSet) {
-        if (!wgExactSet.has(ip) && ip !== gatewayIp) currentBlockedDomainIps.add(ip);
-      }
-    }
-  }
-  const newlyBlockedDomainIps = [];
-  for (const ip of currentBlockedDomainIps) {
-    if (!previousBlockedDomainIps.has(ip)) newlyBlockedDomainIps.push(ip);
-  }
-  previousBlockedDomainIps = currentBlockedDomainIps;
-
-  if (selfPolicy) {
-    const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
-    selfPolicy.allowedNow = selfAllowedNow;
-    if (selfWasApproved && !selfAllowedNow) killPfStates(selfPolicy.ip);
-    selfWasApproved = selfAllowedNow;
-
-    if (selfAllowedNow) {
-      const kbitRate = Math.max(128, Math.round(selfPolicy.speedMbps * 1000));
-      for (const pipeId of [100, 200]) {
-        if (lastPipeRates.get(pipeId) !== kbitRate) {
-          execSync(`dnctl pipe ${pipeId} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
-          lastPipeRates.set(pipeId, kbitRate);
+        };
+      } else if (dev.status === "approved" && liveIp) {
+        if (blockedByTether) {
+          tetherBlockedDevices.push(`${liveIp} (${mac})`);
+        } else {
+          approvedClients.push({
+            mac,
+            ip: liveIp,
+            speedMbps: isThrottled ? 0.5 : Number(dev.speed_limit_mbps || 5),
+            usedMb,
+            quotaMb
+          });
         }
       }
     }
-  } else {
-    selfWasApproved = false;
-  }
 
-  if (!isDnsOnlyMode) {
-    approvedClients.forEach((client, idx) => {
-      const downPipe = 101 + idx;
-      const upPipe = 201 + idx;
-      const kbitRate = Math.max(128, Math.round(client.speedMbps * 1000));
-      for (const pipeId of [downPipe, upPipe]) {
-        if (lastPipeRates.get(pipeId) !== kbitRate) {
-          execSync(`dnctl pipe ${pipeId} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
-          lastPipeRates.set(pipeId, kbitRate);
+    approvedClients.sort((a, b) => a.ip.localeCompare(b.ip));
+
+    const currentApprovedIps = new Set(approvedClients.map((c) => c.ip));
+    const newlyApprovedIps = [];
+    for (const oldIp of previousApprovedIps) {
+      if (!currentApprovedIps.has(oldIp)) killPfStates(oldIp);
+    }
+    for (const newIp of currentApprovedIps) {
+      if (!previousApprovedIps.has(newIp)) newlyApprovedIps.push(newIp);
+    }
+    previousApprovedIps = currentApprovedIps;
+    liveApprovedIps = currentApprovedIps;
+
+    const walledGardenEntries = await walledGarden.resolveIps(selfInfo.gateway);
+    const wgExactSet = new Set(walledGardenEntries);
+    const currentBlockedDomainIps = computeBlockedDomainIps(
+      resolvedDomainIps,
+      policySync.isDomainBlocked,
+      wgExactSet,
+      gatewayIp
+    );
+
+    const newlyBlockedDomainIps = [];
+    const newlyUnblockedDomainIps = [];
+    for (const ip of currentBlockedDomainIps) {
+      if (!previousBlockedDomainIps.has(ip)) newlyBlockedDomainIps.push(ip);
+    }
+    for (const ip of previousBlockedDomainIps) {
+      if (!currentBlockedDomainIps.has(ip)) newlyUnblockedDomainIps.push(ip);
+    }
+    previousBlockedDomainIps = currentBlockedDomainIps;
+
+    if (selfPolicy) {
+      const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
+      selfPolicy.allowedNow = selfAllowedNow;
+      if (selfWasApproved && !selfAllowedNow) killPfStates(selfPolicy.ip);
+      selfWasApproved = selfAllowedNow;
+
+      if (selfAllowedNow) {
+        const kbitRate = Math.max(128, Math.round(selfPolicy.speedMbps * 1000));
+        for (const pipeId of [100, 200]) {
+          if (lastPipeRates.get(pipeId) !== kbitRate) {
+            execSync(`dnctl pipe ${pipeId} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+            lastPipeRates.set(pipeId, kbitRate);
+          }
         }
       }
+    } else {
+      selfWasApproved = false;
+    }
+
+    if (!isDnsOnlyMode) {
+      approvedClients.forEach((client, idx) => {
+        const downPipe = 101 + idx;
+        const upPipe = 201 + idx;
+        const kbitRate = Math.max(128, Math.round(client.speedMbps * 1000));
+        for (const pipeId of [downPipe, upPipe]) {
+          if (lastPipeRates.get(pipeId) !== kbitRate) {
+            execSync(`dnctl pipe ${pipeId} config bw ${kbitRate}Kbit/s`, { stdio: "ignore" });
+            lastPipeRates.set(pipeId, kbitRate);
+          }
+        }
+      });
+    }
+
+    const anchorConf = buildPfAnchorConf({
+      selfPolicy,
+      approvedClients,
+      walledGardenEntries,
+      blockedDomainIps: [...currentBlockedDomainIps],
+      hotspotIface: HOTSPOT_IFACE,
+      currentGatewayIp: gatewayIp,
+      upstreamIface: selfInfo.iface,
+      dnsOnly: isDnsOnlyMode,
+      httpsRedirect: enableHttpsRedirect
     });
-  }
-
-  const anchorConf = buildPfAnchorConf({
-    selfPolicy,
-    approvedClients,
-    walledGardenEntries,
-    blockedDomainIps: [...currentBlockedDomainIps],
-    hotspotIface: HOTSPOT_IFACE,
-    currentGatewayIp: gatewayIp,
-    upstreamIface: selfInfo.iface,
-    dnsOnly: isDnsOnlyMode,
-    httpsRedirect: enableHttpsRedirect
-  });
-  if (anchorConf !== lastAnchorConf) {
-    const isFirstAnchorLoad = !lastAnchorConf;
-    applyPfAnchor(anchorConf, { hotspotActive, gatewayIp, flushSubnetOnFirstLoad: isFirstAnchorLoad });
-    for (const newIp of newlyApprovedIps) {
-      killPfStates(newIp);
-    }
-    for (const blkIp of newlyBlockedDomainIps) {
-      killPfStates(blkIp);
-    }
-    lastSeenKernelBytes.clear();
-    lastAnchorConf = anchorConf;
-    console.log(
-      `[PF Active] Loaded studyshield anchor (${isDnsOnlyMode ? "DNS-ONLY" : "FULL-NAC"}) on ${HOTSPOT_IFACE} (${gatewayIp}) via NAT ${selfInfo.iface} [${approvedClients.length} approved, ${walledGardenEntries.length} walled-garden entries]`
-    );
-  }
-
-  const nowMs = Date.now();
-  if (nowMs - lastStatusDumpAt >= 3000) {
-    lastStatusDumpAt = nowMs;
-    try {
-      const { pfNatVerbose, pfRulesVerbose, activeClientStates } = readPfDiagnostics(gatewayIp);
-      const statusSnapshot = {
-        updatedAt: new Date().toISOString(),
-        pid: process.pid,
-        mode: isDnsOnlyMode ? "dns-only" : "full-nac",
+    if (anchorConf !== lastAnchorConf) {
+      const isFirstAnchorLoad = !lastAnchorConf;
+      applyPfAnchor(anchorConf, {
         hotspotActive,
-        hotspotIface: HOTSPOT_IFACE,
         gatewayIp,
-        upstreamIface: selfInfo.iface || null,
-        bridgeMembers: hotspotMembers,
-        arpClients: [...macToIp.entries()].map(([mac, ip]) => ({ mac, ip })),
-        approvedClients: approvedClients.map((c) => ({ mac: c.mac, ip: c.ip, speedMbps: c.speedMbps, usedMb: c.usedMb, quotaMb: c.quotaMb })),
-        activeBlockedDomains: [...activeBlockedDomains].sort(),
-        counters,
-        recentEvents,
-        activeClientStates,
-        pfNatVerbose,
-        pfRulesVerbose
-      };
-      fs.writeFileSync(STATUS_JSON_PATH, JSON.stringify(statusSnapshot, null, 2), { encoding: "utf8", mode: 0o644 });
-    } catch {}
-  }
+        flushSubnetOnFirstLoad: isFirstAnchorLoad,
+        hasBlockedIps: currentBlockedDomainIps.size > 0
+      });
+      for (const newIp of newlyApprovedIps) killPfStates(newIp);
+      for (const blkIp of newlyBlockedDomainIps) killPfStates(blkIp);
+      for (const unblkIp of newlyUnblockedDomainIps) killPfStates(unblkIp);
+      lastSeenKernelBytes.clear();
+      lastAnchorConf = anchorConf;
+      console.log(
+        `[PF Active] Loaded studyshield anchor (${isDnsOnlyMode ? "DNS-ONLY" : "FULL-NAC"}) on ${HOTSPOT_IFACE} (${gatewayIp}) via NAT ${selfInfo.iface} [${approvedClients.length} approved, ${walledGardenEntries.length} walled-garden entries]`
+      );
+    }
 
-  const parts = [];
-  if (selfPolicy) {
-    const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
-    parts.push(
-      selfAllowedNow
-        ? `SELF(${selfPolicy.iface}): ${selfPolicy.ip} -> ${selfPolicy.speedMbps} Mbps [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB]`
-        : `SELF(${selfPolicy.iface}): ${selfPolicy.ip} BLOCKED (${selfPolicy.status})`
-    );
-  }
-  if (approvedClients.length) {
-    parts.push(approvedClients.map((c) => `${c.ip} (${c.mac}) -> ${c.speedMbps} Mbps [${c.usedMb.toFixed(1)}/${c.quotaMb} MB]`).join(" | "));
-  } else {
-    parts.push(`[${HOTSPOT_IFACE}] ARP:${macToIp.size}`);
-  }
-  if (enableSelfHostBlock) {
-    parts.push(`MAC-BROWSER:${activeBlockedDomains.size} blocks`);
-  }
-  if (tetherBlockedDevices.length) parts.push(`TETHER BLOCKED: ${tetherBlockedDevices.join(", ")}`);
-  const summaryLine = parts.join(" | ");
-  if (summaryLine !== lastConsoleSummary || nowMs - lastConsoleLogAt >= 3000) {
-    lastConsoleSummary = summaryLine;
-    lastConsoleLogAt = nowMs;
-    console.log(`[${new Date().toLocaleTimeString()}] ${summaryLine}`);
-  }
+    const nowMs = Date.now();
+    if (nowMs - lastStatusDumpAt >= 3000) {
+      lastStatusDumpAt = nowMs;
+      try {
+        const { pfNatVerbose, pfRulesVerbose, activeClientStates } = readPfDiagnostics(gatewayIp);
+        const statusSnapshot = {
+          updatedAt: new Date().toISOString(),
+          pid: process.pid,
+          mode: isDnsOnlyMode ? "dns-only" : "full-nac",
+          hotspotActive,
+          hotspotIface: HOTSPOT_IFACE,
+          gatewayIp,
+          upstreamIface: selfInfo.iface || null,
+          bridgeMembers: hotspotMembers,
+          arpClients: [...macToIp.entries()].map(([mac, ip]) => ({ mac, ip })),
+          approvedClients: approvedClients.map((c) => ({ mac: c.mac, ip: c.ip, speedMbps: c.speedMbps, usedMb: c.usedMb, quotaMb: c.quotaMb })),
+          activeBlockedDomains: [...policySync.getBlockedDomains()].sort(),
+          activeAllowedDomains: [...policySync.getAllowedDomains()].sort(),
+          counters,
+          recentEvents,
+          activeClientStates,
+          pfNatVerbose,
+          pfRulesVerbose
+        };
+        fs.writeFileSync(STATUS_JSON_PATH, JSON.stringify(statusSnapshot, null, 2), { encoding: "utf8", mode: 0o644 });
+      } catch {}
+    }
+
+    const parts = [];
+    if (selfPolicy) {
+      const selfAllowedNow = selfPolicy.status === "approved" && !selfPolicy.blockedByTether;
+      parts.push(
+        selfAllowedNow
+          ? `SELF(${selfPolicy.iface}): ${selfPolicy.ip} -> ${selfPolicy.speedMbps} Mbps [${selfPolicy.usedMb.toFixed(1)}/${selfPolicy.quotaMb} MB]`
+          : `SELF(${selfPolicy.iface}): ${selfPolicy.ip} BLOCKED (${selfPolicy.status})`
+      );
+    }
+    if (approvedClients.length) {
+      parts.push(approvedClients.map((c) => `${c.ip} (${c.mac}) -> ${c.speedMbps} Mbps [${c.usedMb.toFixed(1)}/${c.quotaMb} MB]`).join(" | "));
+    } else {
+      parts.push(`[${HOTSPOT_IFACE}] ARP:${macToIp.size}`);
+    }
+    if (enableSelfHostBlock) {
+      parts.push(`MAC-BROWSER:${policySync.getBlockedDomains().size} blocks`);
+    }
+    if (tetherBlockedDevices.length) parts.push(`TETHER BLOCKED: ${tetherBlockedDevices.join(", ")}`);
+    const summaryLine = parts.join(" | ");
+    if (summaryLine !== lastConsoleSummary || nowMs - lastConsoleLogAt >= 3000) {
+      lastConsoleSummary = summaryLine;
+      lastConsoleLogAt = nowMs;
+      console.log(`[${new Date().toLocaleTimeString()}] ${summaryLine}`);
+    }
   } finally {
     isSyncing = false;
   }
 }
 
-function buildSelfHostsBlock(blockedDomains, allowedDomains) {
-  const lines = [];
-  for (const raw of [...blockedDomains].sort()) {
-    const d = cleanHost(raw);
-    if (!d) continue;
-    if (matchesDomainSet(d, SAFETY_ALLOWED_SET) || matchesDomainSet(d, allowedDomains)) continue;
-    const names = [d, `www.${d}`];
-    if (d === "steampowered.com") names.push("store.steampowered.com");
-    if (d === "tiktok.com") names.push("m.tiktok.com");
-    if (d === "youtube.com") names.push("m.youtube.com");
-    if (d === "facebook.com") names.push("m.facebook.com");
-    if (d === "instagram.com") names.push("m.instagram.com");
-    const uniqueNames = [...new Set(names)].join(" ");
-    lines.push(`127.0.0.1 ${uniqueNames}`);
-    lines.push(`::1 ${uniqueNames}`);
-  }
-  if (lines.length === 0) return "";
-  return `${HOSTS_BEGIN_MARKER}\n${lines.join("\n")}\n${HOSTS_END_MARKER}\n`;
-}
-
-function stripHostsStudyShieldSection(content) {
-  return String(content || "").replace(/# BEGIN STUDYSHIELD-SELF[\s\S]*?# END STUDYSHIELD-SELF\r?\n?/g, "");
-}
-
-function applyHostsBlock(hostsFilePath, blockText) {
-  const current = fs.existsSync(hostsFilePath) ? fs.readFileSync(hostsFilePath, "utf8") : "";
-  const cleaned = stripHostsStudyShieldSection(current);
-  const sep = blockText && cleaned && !cleaned.endsWith("\n") ? "\n" : "";
-  const next = cleaned + sep + (blockText || "");
-  if (next === current) return false;
-  fs.writeFileSync(hostsFilePath, next, "utf8");
-  return true;
-}
-
-function removeHostsBlock(hostsFilePath) {
-  if (!fs.existsSync(hostsFilePath)) return false;
-  const current = fs.readFileSync(hostsFilePath, "utf8");
-  const next = stripHostsStudyShieldSection(current);
-  if (next === current) return false;
-  fs.writeFileSync(hostsFilePath, next, "utf8");
-  return true;
-}
-
 let lastSelfLogKey = "";
+let isSelfSyncing = false;
 
 async function syncSelfMode() {
-  const unblocksPromise = fetch(
-    `${supabaseUrl}/rest/v1/unblock_requests?select=domain,status,expires_at&status=eq.approved`,
-    { headers: SB_HEADERS }
-  ).catch(() => null);
-  const rulesPromise = fetch(
-    `${supabaseUrl}/rest/v1/policy_rules?select=rule_key,domains,is_blocked`,
-    { headers: SB_HEADERS }
-  ).catch(() => null);
+  if (isSelfSyncing) return;
+  isSelfSyncing = true;
+  try {
+    const syncResult = await policySync.sync();
+    const changed = applySelfHostsAndFlush(syncResult);
 
-  const { rows: approvedUnblockRows, flushed } = await syncUnblockFeed(unblocksPromise);
-  await syncPolicyDomains(approvedUnblockRows, rulesPromise);
-
-  const blockText = buildSelfHostsBlock(activeBlockedDomains, activeAllowedDomains);
-  const changed = applyHostsBlock(HOSTS_FILE_PATH, blockText);
-  if (changed && !flushed) flushMacDnsCache();
-
-  const activeExceptions = approvedUnblockRows
-    .filter((r) => !r.expires_at || new Date(r.expires_at).getTime() > Date.now())
-    .map((r) => cleanHost(r.domain))
-    .filter(Boolean);
-  const logKey = `${[...activeBlockedDomains].sort().join(",")}:${activeExceptions.sort().join(",")}`;
-  if (changed || logKey !== lastSelfLogKey) {
-    lastSelfLogKey = logKey;
-    console.log(
-      `[Self Mode] Active blocks: ${[...activeBlockedDomains].sort().join(", ") || "none"} | Active unblocks: ${activeExceptions.join(", ") || "none"}`
-    );
+    const logKey = `${[...syncResult.blocked].sort().join(",")}:${syncResult.activeUnblocks.join(",")}`;
+    if (changed || logKey !== lastSelfLogKey) {
+      lastSelfLogKey = logKey;
+      console.log(
+        `[Self Mode] Active blocks: ${[...syncResult.blocked].sort().join(", ") || "none"} | Active unblocks: ${syncResult.activeUnblocks.join(", ") || "none"}`
+      );
+    }
+  } finally {
+    isSelfSyncing = false;
   }
 }
 
@@ -902,6 +740,7 @@ const portalServerOpts = {
   isDnsOnlyMode,
   readHotspotClients,
   getLiveApprovedIps: () => liveApprovedIps,
+  isDomainBlocked: policySync.isDomainBlocked,
   counters,
   recordEvent
 };
@@ -915,15 +754,14 @@ if (isTestDnsMode) {
     isDnsOnlyMode,
     readHotspotClients,
     getLiveApprovedIps: () => liveApprovedIps,
-    isDomainBlocked,
-    allowDomainTemporarily: (domain, fn) => {
-      activeAllowedDomains.add(domain);
-      try { fn(); } finally { activeAllowedDomains.delete(domain); }
-    },
-    buildSelfHostsBlock,
+    isDomainBlocked: policySync.isDomainBlocked,
+    isDomainAllowed: policySync.isDomainAllowed,
+    allowDomainTemporarily: policySync.allowDomainTemporarily,
+    buildSelfHostsBlock: (blocked, allowed) => buildHostsBlock(blocked, allowed, { eol: "\n" }),
     applyHostsBlock,
     removeHostsBlock,
     computePolicySets,
+    computeBlockedDomainIps,
     dnsProxy,
     counters,
     recordEvent
