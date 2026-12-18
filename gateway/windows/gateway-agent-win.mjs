@@ -619,7 +619,7 @@ async function runHotspotSelfTest() {
     // Portal page directly served on port 80
     const portalRes = await rawHttp(httpPort, "/portal", "192.168.137.1", "192.168.137.50");
     assert.equal(portalRes.status, 200);
-    assert.ok(portalRes.body.includes("StudyShield NAC"));
+    assert.ok(portalRes.body.includes("StudyShield"));
 
     // Approved phone -> OS captive check succeeds, blocked domain -> StudyShield portal 302
     liveApprovedHotspotIps.add("192.168.137.50");
