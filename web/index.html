@@ -1,16 +1,35 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StudyShield NAC - Dormitory Network Portal</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("studyshield_theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (_e) {}
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
   <link rel="stylesheet" href="./styles.css" />
   <style>
-    body { padding: 32px 16px 32px; }
+    body { padding: 24px 16px 36px; }
 
-    .wrapper { max-width: 700px; margin: 0 auto; }
+    .wrapper { max-width: 720px; margin: 0 auto; }
+
+    .portal-topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
 
     .nav-tabs {
       display: flex;
@@ -22,7 +41,7 @@
     }
 
     .nav-tab {
-      background: #e5e7eb;
+      background: var(--subtle-bg);
       color: var(--muted);
       border: 1px solid var(--border);
       border-bottom: none;
@@ -33,10 +52,10 @@
       font-family: var(--sans);
       transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .nav-tab:hover:not(.active) { background: #dfe3e8; color: var(--text); }
+    .nav-tab:hover:not(.active) { background: var(--border-light); color: var(--text); }
     .nav-tab.active {
       background: var(--surface);
-      color: var(--navy);
+      color: var(--navy-ink);
       border-bottom: 1px solid var(--surface);
     }
 
@@ -44,14 +63,14 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 0 3px 3px 3px;
-      padding: 30px 34px;
+      padding: 28px 32px;
     }
 
     @media (max-width: 560px) {
-      body { padding: 18px 12px 24px; }
+      body { padding: 14px 12px 24px; }
       .card { padding: 20px 16px; }
       .nav-tab { padding: 10px 11px; font-size: 12px; min-height: 44px; }
-      .btn-submit, .btn-launch { min-height: 44px; }
+      .btn-submit, .btn-launch, .btn-ghost { min-height: 44px; }
     }
 
     .status-tag {
@@ -66,11 +85,11 @@
       border: 1px solid var(--red-border);
       padding: 4px 10px;
       border-radius: 2px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
 
     .status-tag.navy {
-      color: var(--navy);
+      color: var(--navy-ink);
       background: var(--blue-bg);
       border-color: var(--blue-border);
     }
@@ -83,44 +102,46 @@
       margin-bottom: 8px;
     }
 
-    .lead { font-size: 13.5px; color: var(--muted); margin-bottom: 20px; }
+    .lead { font-size: 13.5px; color: var(--muted); margin-bottom: 16px; }
     .lead strong { color: var(--text); }
 
-    .divider { border: none; border-top: 1px solid var(--border-light); margin-bottom: 20px; }
-
-    .section-kicker {
+    .diag-summary {
       font-family: var(--mono);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--label);
+      font-size: 11.5px;
+      color: var(--muted);
+      background: var(--subtle-bg);
+      border: 1px solid var(--border-light);
+      padding: 8px 11px;
+      border-radius: 2px;
       margin-bottom: 10px;
+      word-break: break-word;
     }
 
-    .diag-table { width: 100%; border-collapse: collapse; margin-bottom: 24px; font-size: 13px; }
-    .diag-table td { padding: 8px 4px; border-bottom: 1px solid var(--border-light); vertical-align: top; }
+    .divider { border: none; border-top: 1px solid var(--border-light); margin-bottom: 18px; }
+
+    .diag-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .diag-table td { padding: 7px 4px; border-bottom: 1px solid var(--border-light); vertical-align: top; }
     .diag-table tr:last-child td { border-bottom: none; }
-    .diag-table td.key { width: 205px; color: var(--muted); font-weight: 500; }
-    .diag-table td.val { font-family: var(--mono); font-size: 12.5px; color: var(--text); word-break: break-word; }
+    .diag-table td.key { width: 195px; color: var(--muted); font-weight: 500; }
+    .diag-table td.val { font-family: var(--mono); font-size: 12px; color: var(--text); word-break: break-word; }
     .diag-table td.val.url-highlight { color: var(--red); font-weight: 600; }
     @media (max-width: 560px) {
-      .diag-table td.key { width: 135px; font-size: 12px; }
+      .diag-table td.key { width: 125px; font-size: 11.5px; }
     }
 
     .ticket-box {
       background: var(--subtle-bg);
       border: 1px solid var(--border-light);
       border-radius: 3px;
-      padding: 20px 22px;
+      padding: 18px 20px;
     }
 
     .ticket-title { font-size: 14px; font-weight: 700; color: var(--text); margin-bottom: 4px; }
-    .ticket-desc { font-size: 12.5px; color: var(--muted); margin-bottom: 16px; }
+    .ticket-desc { font-size: 12.5px; color: var(--muted); margin-bottom: 14px; }
 
     input[type="text"], textarea, select {
       width: 100%;
-      padding: 8px 10px;
+      padding: 9px 10px;
       border: 1px solid var(--border);
       border-radius: 2px;
       font-family: var(--sans);
@@ -131,8 +152,8 @@
 
     input.mono-input { font-family: var(--mono); font-size: 12.5px; }
     input:focus, textarea:focus, select:focus {
-      border-color: var(--navy);
-      box-shadow: 0 0 0 2px rgba(15, 41, 74, 0.18);
+      border-color: var(--navy-ink);
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22);
       outline: none;
     }
     input.input-invalid, textarea.input-invalid { border-color: var(--red); background-color: var(--red-bg); }
@@ -152,7 +173,12 @@
       text-decoration: none;
       transition: background-color 0.15s ease;
     }
+    html[data-theme="dark"] .btn-submit {
+      background: #2563eb;
+      border-color: #1d4ed8;
+    }
     .btn-submit:hover:not(:disabled) { background: var(--navy-dark); }
+    html[data-theme="dark"] .btn-submit:hover:not(:disabled) { background: #1d4ed8; }
     .btn-submit:active:not(:disabled) { transform: translateY(1px); }
     .btn-submit:disabled { opacity: 0.65; }
 
@@ -160,7 +186,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: var(--green);
+      background: #15803d;
       color: #ffffff;
       border: 1px solid #166534;
       border-radius: 2px;
@@ -168,7 +194,6 @@
       font-size: 12.5px;
       font-weight: 600;
       text-decoration: none;
-      margin-right: 10px;
       transition: background-color 0.15s ease, opacity 0.15s ease;
     }
     .btn-launch:hover:not(.is-syncing) { background: #166534; }
@@ -178,6 +203,23 @@
       opacity: 0.85;
       cursor: progress;
     }
+
+    .btn-ghost {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      font-family: var(--sans);
+      text-decoration: none;
+      transition: background-color 0.15s ease;
+    }
+    .btn-ghost:hover { background: var(--subtle-bg); border-color: var(--border-strong); }
 
     .security-lock {
       background: var(--red-bg);
@@ -208,16 +250,16 @@
       border-radius: 2px;
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
-    .info-box a { color: var(--navy); font-weight: 600; }
+    .info-box a { color: var(--navy-ink); font-weight: 600; }
 
     .receipt-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 2px;
       padding: 16px 18px;
-      margin-top: 12px;
+      margin-top: 14px;
     }
     .receipt-top {
       display: flex;
@@ -265,17 +307,37 @@
       margin-bottom: 10px;
     }
 
+    .passes-section {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-light);
+    }
+    .pass-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 11px 13px;
+      margin-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .pass-item-main { min-width: 0; flex: 1 1 240px; }
+    .pass-item-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
     .progress-track {
       width: 100%;
       height: 8px;
-      background: #e5e7eb;
+      background: var(--border-light);
       border-radius: 2px;
       overflow: hidden;
       margin-top: 6px;
     }
     .progress-fill {
       height: 100%;
-      background: var(--navy);
+      background: var(--navy-ink);
       transition: width 0.3s ease;
     }
     .progress-fill.throttled { background: var(--red); }
@@ -287,46 +349,29 @@
       font-family: var(--sans);
       font-size: 12px;
       font-weight: 600;
-      color: var(--navy);
+      color: var(--navy-ink);
       text-decoration: underline;
     }
-    .reset-link:hover { color: var(--navy-dark); }
+    .reset-link:hover { opacity: 0.85; }
 
     .footer {
-      max-width: 700px;
+      max-width: 720px;
       margin: 14px auto 0;
       gap: 6px;
       font-size: 11.5px;
       color: var(--label);
       padding: 0 2px;
     }
-
-    .modal-box {
-      border-top: 4px solid var(--red);
-      max-width: 430px;
-      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
-      overflow: hidden;
-    }
-    .modal-header { padding: 14px 18px; background: var(--red-bg); border-bottom: 1px solid var(--red-border); }
-    .modal-title { font-family: var(--mono); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--red); }
-    .modal-body { padding: 18px; font-size: 13px; color: var(--text); }
-    .modal-domain-preview {
-      font-family: var(--mono);
-      font-size: 12px;
-      background: var(--subtle-bg);
-      border: 1px solid var(--border-light);
-      padding: 7px 10px;
-      border-radius: 2px;
-      color: var(--red);
-      margin: 10px 0;
-      word-break: break-all;
-    }
-    .modal-footer { padding: 12px 18px; background: var(--subtle-bg); border-top: 1px solid var(--border-light); display: flex; justify-content: flex-end; }
   </style>
 </head>
 <body>
 
   <main class="wrapper">
+    <div class="portal-topbar">
+      <span id="studyWindowPill" class="study-pill" aria-live="polite">Checking Study Hours...</span>
+      <button type="button" id="themeToggleBtn" class="theme-btn" onclick="toggleTheme()">Theme: Light</button>
+    </div>
+
     <div class="nav-tabs" role="tablist" aria-label="StudyShield Portal Sections">
       <button type="button" id="tabBtnContent" class="nav-tab active" role="tab" aria-selected="true" aria-controls="panelContent" onclick="switchPortalTab('content')">1. Content Unblock</button>
       <button type="button" id="tabBtnMac" class="nav-tab" role="tab" aria-selected="false" aria-controls="panelMac" onclick="switchPortalTab('mac')">2. Register Device (MAC)</button>
@@ -341,39 +386,43 @@
         Outbound traffic to restricted recreational or security-flagged destinations is blocked under Student Dormitory Bandwidth &amp; Security Policy.
       </p>
 
-      <hr class="divider" />
+      <div id="diagSummaryStrip" class="diag-summary">Target: awaiting host | Gateway: detecting endpoint...</div>
 
-      <div class="section-kicker">CONNECTION &amp; POLICY DIAGNOSTICS</div>
-      <table class="diag-table">
-        <tr>
-          <td class="key">Application / Service</td>
-          <td class="val" id="diagApp">Awaiting intercepted host...</td>
-        </tr>
-        <tr>
-          <td class="key">Requested URL</td>
-          <td class="val url-highlight" id="diagUrl">-</td>
-        </tr>
-        <tr>
-          <td class="key">Policy Category &amp; Rule ID</td>
-          <td class="val" id="diagCategory">Dormitory Content &amp; Threat Policy</td>
-        </tr>
-        <tr>
-          <td class="key">Enforcement Window</td>
-          <td class="val" id="diagWindow">Evening Study Hours (19:00 - 23:00 WIB)</td>
-        </tr>
-        <tr>
-          <td class="key">Client IP / Gateway</td>
-          <td class="val" id="diagClientIp">Detecting live endpoint IP...</td>
-        </tr>
-        <tr>
-          <td class="key">Event Timestamp</td>
-          <td class="val" id="diagTimestamp">Loading live timestamp...</td>
-        </tr>
-        <tr>
-          <td class="key">Incident Reference</td>
-          <td class="val" id="diagRef">NAC-00000000-0000</td>
-        </tr>
-      </table>
+      <details id="diagDetails" class="collapsible-box">
+        <summary>Connection &amp; Policy Diagnostics</summary>
+        <div class="collapsible-content">
+          <table class="diag-table">
+            <tr>
+              <td class="key">Application / Service</td>
+              <td class="val" id="diagApp">Awaiting intercepted host...</td>
+            </tr>
+            <tr>
+              <td class="key">Requested URL</td>
+              <td class="val url-highlight" id="diagUrl">-</td>
+            </tr>
+            <tr>
+              <td class="key">Policy Category &amp; Rule ID</td>
+              <td class="val" id="diagCategory">Dormitory Content &amp; Threat Policy</td>
+            </tr>
+            <tr>
+              <td class="key">Enforcement Window</td>
+              <td class="val" id="diagWindow">Evening Study Hours (19:00 - 23:00 WIB)</td>
+            </tr>
+            <tr>
+              <td class="key">Client IP / Gateway</td>
+              <td class="val" id="diagClientIp">Detecting live endpoint IP...</td>
+            </tr>
+            <tr>
+              <td class="key">Event Timestamp</td>
+              <td class="val" id="diagTimestamp">Loading live timestamp...</td>
+            </tr>
+            <tr>
+              <td class="key">Incident Reference</td>
+              <td class="val" id="diagRef">NAC-00000000-0000</td>
+            </tr>
+          </table>
+        </div>
+      </details>
 
       <section class="ticket-box">
         <div class="ticket-title" id="ticketBoxTitle">Submit Academic Exception Ticket</div>
@@ -385,6 +434,11 @@
           <strong>Appeal Unavailable (Rule #001):</strong> Domains flagged under Phishing &amp; Malware Intelligence are permanently restricted and cannot be whitelisted via student exception tickets.
         </div>
 
+        <div id="ticketFormNotice" class="alert-banner info hidden" role="status" aria-live="polite">
+          <span id="ticketFormNoticeText"></span>
+          <button type="button" class="alert-dismiss" aria-label="Dismiss notice" onclick="hideFormBanner('ticketFormNotice')">&times;</button>
+        </div>
+
         <div id="ticketFormError" class="alert-banner error hidden" role="alert">
           <span id="ticketFormErrorText"></span>
           <button type="button" class="alert-dismiss" aria-label="Dismiss error" onclick="hideFormBanner('ticketFormError')">&times;</button>
@@ -393,7 +447,7 @@
         <form id="ticketForm" onsubmit="submitExceptionTicket(event)" novalidate>
           <div class="field">
             <label for="nimInput">Student ID (NIM)</label>
-            <input type="text" id="nimInput" class="mono-input" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'ticketFormError')" required />
+            <input type="text" id="nimInput" class="mono-input" placeholder="e.g. 012202600029" oninput="clearFieldError(this, 'ticketFormError')" onblur="loadStudentActivePasses(this.value)" required />
           </div>
           <div class="field">
             <label for="domainInput">Target Domain</label>
@@ -402,6 +456,12 @@
           <div class="field">
             <label for="reasonInput">Course / Academic Purpose</label>
             <textarea id="reasonInput" rows="2" placeholder="e.g. Gathering reference data for ISN assignment" oninput="clearFieldError(this, 'ticketFormError')" required></textarea>
+            <div class="chip-row" aria-label="Quick academic purpose presets">
+              <button type="button" class="chip-btn" onclick="applyQuickReason('Recorded lecture playback for evening coursework')">Recorded lecture</button>
+              <button type="button" class="chip-btn" onclick="applyQuickReason('Course research and primary reference verification')">Course research</button>
+              <button type="button" class="chip-btn" onclick="applyQuickReason('Class presentation media preparation')">Class presentation</button>
+              <button type="button" class="chip-btn" onclick="applyQuickReason('Assignment reference documentation')">Assignment reference</button>
+            </div>
           </div>
           <button type="submit" id="submitBtn" class="btn-submit">Submit Exception Ticket</button>
         </form>
@@ -432,8 +492,15 @@
           <p id="receiptSyncHint" class="receipt-hint hidden"></p>
           <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
             <a id="launchUnlockedBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-launch hidden" onclick="return handleLaunchClick(this)">Open Site Now</a>
+            <button type="button" id="copyTicketCodeBtn" class="btn-ghost" onclick="copyTicketCode()">Copy Ticket ID</button>
             <button type="button" class="reset-link" onclick="resetTicketForm()">Submit Another Request</button>
           </div>
+        </div>
+
+        <div id="studentPassesSection" class="passes-section hidden" aria-live="polite">
+          <div class="ticket-title" style="font-size: 13px;">Your Active &amp; Pending Passes</div>
+          <p class="field-hint" style="font-size: 11.5px; color: var(--muted); margin-bottom: 4px;">Restored automatically for your Student ID across reloads.</p>
+          <div id="studentPassesList"></div>
         </div>
       </section>
     </section>
@@ -452,14 +519,19 @@
         <strong>Connected to StudyShield Wi-Fi:</strong> your device is not registered yet. Submit your Student ID (NIM) and hardware MAC below to unlock full internet access.
       </div>
 
-      <div class="info-box">
-        <strong>Easiest way (on the dorm Wi-Fi):</strong> open <a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank" rel="noopener noreferrer">http://192.168.2.1:8787</a>. The gateway reads your real MAC for you, so you cannot mistype it.<br /><br />
-        <strong>Or find your Wi-Fi MAC Address manually:</strong><br />
-        &bull; <strong>macOS:</strong> System Settings &gt; Wi-Fi &gt; Details &gt; Hardware MAC Address<br />
-        &bull; <strong>Windows:</strong> Settings &gt; Network &amp; Internet &gt; Wi-Fi &gt; Hardware properties (Physical address)<br />
-        &bull; <strong>iOS / Android:</strong> Wi-Fi Settings &gt; Tap connected network &gt; Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC<br /><br />
-        <strong>For automatic HTTPS block-page redirects (no browser extension):</strong> install the one-time StudyShield Campus Root CA from <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer">http://192.168.2.1:8787/ca.crt</a>.
+      <div class="info-box" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+        <span>Auto-detect MAC via gateway helper (<a id="localHelperLink" href="http://192.168.2.1:8787/" target="_blank" rel="noopener noreferrer">http://192.168.2.1:8787</a>)</span>
+        <a id="localCaLink" href="http://192.168.2.1:8787/ca.crt" target="_blank" rel="noopener noreferrer" class="btn-ghost">Install Campus Root CA (/ca.crt)</a>
       </div>
+
+      <details class="collapsible-box">
+        <summary>How to find your Wi-Fi MAC address manually</summary>
+        <div class="collapsible-content" style="font-size: 12px; color: var(--muted); line-height: 1.65;">
+          <div>&bull; <strong>macOS:</strong> System Settings &gt; Wi-Fi &gt; Details &gt; Hardware MAC Address</div>
+          <div>&bull; <strong>Windows:</strong> Settings &gt; Network &amp; Internet &gt; Wi-Fi &gt; Hardware properties (Physical address)</div>
+          <div>&bull; <strong>iOS / Android:</strong> Wi-Fi Settings &gt; Tap connected network &gt; Turn OFF <em>Private Wi-Fi Address</em>, then copy MAC</div>
+        </div>
+      </details>
 
       <section class="ticket-box">
         <div class="ticket-title">Register Hardware Device</div>
@@ -533,12 +605,15 @@
       <hr class="divider" />
 
       <section class="ticket-box">
-        <div class="ticket-title">Lookup Student Device Telemetry</div>
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px;">
+          <div class="ticket-title" style="margin-bottom: 0;">Lookup Student Device Telemetry</div>
+          <span id="quotaDevicesCount" class="mono" style="font-size: 11px; color: var(--muted);">0 / 2 Devices Registered</span>
+        </div>
         <p class="ticket-desc">Enter your Student NIM to view live bandwidth shaping and remaining capacity.</p>
 
-        <form onsubmit="lookupStudentDevices(event)" style="display: flex; gap: 8px; margin-bottom: 14px;">
+        <form onsubmit="lookupStudentDevices(event)" style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
           <label for="quotaNimInput" class="hidden">Student NIM</label>
-          <input type="text" id="quotaNimInput" class="mono-input" aria-label="Student NIM" placeholder="Enter Student NIM (e.g. 012202600029)" required />
+          <input type="text" id="quotaNimInput" class="mono-input" style="flex: 1 1 200px;" aria-label="Student NIM" placeholder="Enter Student NIM (e.g. 012202600029)" required />
           <button type="submit" class="btn-submit" style="margin-top: 0; white-space: nowrap;">Check Status</button>
         </form>
 
@@ -554,20 +629,7 @@
     <span style="font-family: var(--mono); font-size: 11px;">MAC NAC + QOS SHAPING + DNS FILTER</span>
   </footer>
 
-  <div id="invalidWebsiteModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="invalidModalTitle" onclick="handleModalBackdropClick(event)">
-    <div class="modal-box">
-      <div class="modal-header">
-        <span class="modal-title" id="invalidModalTitle">Invalid Input Format</span>
-      </div>
-      <div class="modal-body">
-        <p id="invalidModalReason">Invalid input.</p>
-        <div class="modal-domain-preview" id="invalidModalValue">invalid-input</div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" id="invalidModalCloseBtn" class="btn-submit" style="margin-top: 0; padding: 7px 14px;" onclick="closeInvalidModal()">Fix Input</button>
-      </div>
-    </div>
-  </div>
+  <div id="portalToast" class="toast-bar" role="status" aria-live="polite"></div>
 
   <script>
     // =========================================================================
@@ -604,8 +666,17 @@
     const FQDN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
     const PROTOCOL_TYPO_REGEX = /^https?\.(?=[a-z0-9-]+\.[a-z]{2,24}$|[a-z0-9-]+\.[a-z0-9-]+\.[a-z]{2,24}$)/;
 
+    let detectedClientText = "Detecting endpoint...";
+    let lastSummaryDomain = "";
+    let lastSummaryCategory = "Dormitory Content & Threat Policy";
+    let studentPassesCache = [];
+    let passesRequestSeq = 0;
+    let lastStudentPassesStructSig = "";
+    let passesRefreshTick = 0;
+    let portalToastTimer = null;
+
     // =========================================================================
-    // 2. SHARED HELPERS (ESCAPING, TIME, DOMAIN VALIDATION, BANNERS, MODAL)
+    // 2. THEME, LIVE STUDY WINDOW & SHARED HELPERS
     // =========================================================================
     function escapeHtml(str) {
       return String(str ?? "")
@@ -614,6 +685,91 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function updateThemeButtonLabel() {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const btn = document.getElementById("themeToggleBtn");
+      if (btn) btn.textContent = isDark ? "Theme: Dark" : "Theme: Light";
+    }
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      const next = current === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("studyshield_theme", next); } catch {}
+      updateThemeButtonLabel();
+      showPortalToast(next === "dark" ? "Dark theme enabled" : "Light theme enabled");
+    }
+
+    function showPortalToast(msg) {
+      const el = document.getElementById("portalToast");
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add("open");
+      if (portalToastTimer) clearTimeout(portalToastTimer);
+      portalToastTimer = setTimeout(() => el.classList.remove("open"), 2400);
+    }
+
+    async function copyToClipboard(text, label) {
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        }
+      } catch {}
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = String(text ?? "");
+          ta.setAttribute("readonly", "");
+          ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+          document.body.appendChild(ta);
+          ta.select();
+          ta.setSelectionRange(0, ta.value.length);
+          copied = document.execCommand("copy");
+          ta.remove();
+        } catch {
+          copied = false;
+        }
+      }
+      showPortalToast(
+        copied
+          ? `Copied ${label}: ${text}`
+          : `Copy unavailable in this browser; select text manually`
+      );
+    }
+
+    function getWibClockParts() {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).formatToParts(new Date());
+      const num = (type) => parseInt(parts.find((p) => p.type === type)?.value || "0", 10);
+      return { h: num("hour"), m: num("minute"), s: num("second") };
+    }
+
+    function updateStudyWindowPill() {
+      const pill = document.getElementById("studyWindowPill");
+      if (!pill) return;
+      const { h, m, s } = getWibClockParts();
+      const nowSec = h * 3600 + m * 60 + s;
+      const startSec = 19 * 3600;
+      const endSec = 23 * 3600;
+      if (nowSec >= startSec && nowSec < endSec) {
+        const remMins = Math.ceil((endSec - nowSec) / 60);
+        const hrs = Math.floor(remMins / 60);
+        const mins = remMins % 60;
+        pill.className = "study-pill active-window";
+        pill.textContent = `Study Hours Active (${hrs}h ${mins}m left)`;
+      } else {
+        pill.className = "study-pill open-window";
+        pill.textContent = "Open Hours (Study Window 19:00 WIB)";
+      }
     }
 
     function formatWibTimestamp() {
@@ -641,6 +797,14 @@
       }).formatToParts(new Date());
       const get = (type) => parts.find((p) => p.type === type)?.value || "00";
       return `${get("hour")}:${get("minute")}:${get("second")} WIB`;
+    }
+
+    function formatRemainingShort(ms) {
+      if (ms <= 0) return "00:00";
+      const totalSec = Math.ceil(ms / 1000);
+      const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+      const secs = String(totalSec % 60).padStart(2, "0");
+      return `${mins}:${secs}`;
     }
 
     function generateIncidentRef() {
@@ -705,14 +869,17 @@
       if (customFullUrl) {
         try {
           const parsed = new URL(customFullUrl);
-          const isRootOnly = !parsed.pathname || parsed.pathname === "/";
-          if (catalog && isRootOnly && !parsed.search && !parsed.hash) {
-            return catalog.urlDisplay;
+          if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            const parsedHost = cleanDomain(parsed.hostname);
+            if (parsedHost && (parsedHost === cleanedDomain || parsedHost.endsWith("." + cleanedDomain))) {
+              const isRootOnly = !parsed.pathname || parsed.pathname === "/";
+              if (catalog && isRootOnly && !parsed.search && !parsed.hash) {
+                return catalog.urlDisplay;
+              }
+              return parsed.toString();
+            }
           }
-          return parsed.toString();
-        } catch {
-          // Fall through to catalog or default HTTPS URL
-        }
+        } catch {}
       }
       if (catalog) return catalog.urlDisplay;
       return cleanedDomain ? `https://www.${cleanedDomain}/` : "";
@@ -747,33 +914,12 @@
       if (bannerId) hideFormBanner(bannerId);
     }
 
-    let lastFocusedBeforeModal = null;
-
-    function showInvalidModal(rawVal, reasonText, returnFocusEl = null) {
-      lastFocusedBeforeModal = returnFocusEl || document.activeElement;
-      document.getElementById("invalidModalValue").textContent = rawVal || "(empty input)";
-      document.getElementById("invalidModalReason").textContent = reasonText;
-      document.getElementById("invalidWebsiteModal").classList.add("open");
-      document.getElementById("invalidModalCloseBtn").focus();
+    function updateDiagSummaryStrip() {
+      const el = document.getElementById("diagSummaryStrip");
+      if (!el) return;
+      const hostTxt = lastSummaryDomain ? lastSummaryDomain : "no host selected";
+      el.textContent = `Target: ${hostTxt} | Policy: ${lastSummaryCategory} | Client: ${detectedClientText}`;
     }
-
-    function closeInvalidModal() {
-      const modal = document.getElementById("invalidWebsiteModal");
-      if (!modal.classList.contains("open")) return;
-      modal.classList.remove("open");
-      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
-        lastFocusedBeforeModal.focus();
-      }
-      lastFocusedBeforeModal = null;
-    }
-
-    function handleModalBackdropClick(event) {
-      if (event.target === event.currentTarget) closeInvalidModal();
-    }
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") closeInvalidModal();
-    });
 
     // =========================================================================
     // 3. TAB NAVIGATION & NIM PERSISTENCE
@@ -790,6 +936,11 @@
         btn.setAttribute("aria-selected", isActive ? "true" : "false");
       }
 
+      if (tab === "content") {
+        const nim = document.getElementById("nimInput").value.trim();
+        if (nim) loadStudentActivePasses(nim);
+      }
+
       if (tab === "quota") {
         const nim = document.getElementById("quotaNimInput").value.trim();
         if (nim) {
@@ -799,7 +950,12 @@
       } else {
         stopQuotaLiveSync();
       }
-      if (tab !== "mac") {
+      if (tab === "mac") {
+        const receiptVisible = !document.getElementById("macReceiptCard").classList.contains("hidden");
+        if (activePendingMac && receiptVisible && !macPollTimer) {
+          startMacPoll(activePendingMac);
+        }
+      } else {
         stopMacPoll();
       }
     }
@@ -835,12 +991,13 @@
       let publicIp = null;
 
       const host = window.location.hostname;
-      if (/^(192\.168\.|10\.|localhost$|127\.0\.0\.1$)/.test(host)) {
+      const isPrivateHost = (h) => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|localhost$|127\.0\.0\.1$)/.test(h);
+      if (isPrivateHost(host)) {
         const localBase = window.location.origin;
         const helperEl = document.getElementById("localHelperLink");
         const caEl = document.getElementById("localCaLink");
         if (helperEl) { helperEl.href = `${localBase}/`; helperEl.textContent = localBase; }
-        if (caEl) { caEl.href = `${localBase}/ca.crt`; caEl.textContent = `${localBase}/ca.crt`; }
+        if (caEl) { caEl.href = `${localBase}/ca.crt`; }
 
         const who = await fetchJsonWithTimeout("/api/whoami", 1500);
         if (who && who.ok) {
@@ -880,26 +1037,44 @@
         }
       }
 
+      if (!isPrivateHost(host) && localIp && /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(localIp)) {
+        const octets = localIp.split(".");
+        if (octets.length === 4) {
+          const derivedGw = detectedGateway || `${octets[0]}.${octets[1]}.${octets[2]}.1`;
+          const helperEl = document.getElementById("localHelperLink");
+          const caEl = document.getElementById("localCaLink");
+          if (helperEl) {
+            helperEl.href = `http://${derivedGw}:8787/`;
+            helperEl.textContent = `http://${derivedGw}:8787`;
+          }
+          if (caEl) {
+            caEl.href = `http://${derivedGw}:8787/ca.crt`;
+          }
+        }
+      }
+
       const ipData = await fetchJsonWithTimeout("https://api64.ipify.org?format=json", 2000);
       if (ipData && ipData.ip) publicIp = ipData.ip;
 
       if (localIp && publicIp && localIp !== publicIp) {
         const octets = localIp.split(".");
         const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
-        targetEl.textContent = `${localIp} / GW ${gateway} | WAN ${publicIp}`;
+        detectedClientText = `${localIp} / GW ${gateway} | WAN ${publicIp}`;
       } else if (localIp) {
         const octets = localIp.split(".");
         const gateway = detectedGateway || (octets.length === 4 ? `${octets[0]}.${octets[1]}.${octets[2]}.1` : "192.168.2.1");
-        targetEl.textContent = `${localIp} / ${gateway} (Dorm-Gateway)`;
+        detectedClientText = `${localIp} / ${gateway} (Dorm-Gateway)`;
       } else if (publicIp) {
-        targetEl.textContent = `${publicIp} / NAT-GW (Dorm-Gateway)`;
+        detectedClientText = `${publicIp} / NAT-GW (Dorm-Gateway)`;
       } else {
-        targetEl.textContent = "Local Client (Dorm-Gateway)";
+        detectedClientText = "Local Client (Dorm-Gateway)";
       }
+      targetEl.textContent = detectedClientText;
+      updateDiagSummaryStrip();
     }
 
     // =========================================================================
-    // 5. TAB 1: CONTENT MODERATION & ACADEMIC EXCEPTION FLOW
+    // 5. TAB 1: CONTENT MODERATION, QUICK REASONS & PASS RESTORE
     // =========================================================================
     let currentPhishing = false;
     let activeTicketCode = null;
@@ -972,6 +1147,9 @@
         document.getElementById("ticketBoxTitle").textContent = "Submit Academic Exception Ticket";
         document.getElementById("ticketDesc").textContent =
           "If a restricted destination is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.";
+        lastSummaryDomain = "";
+        lastSummaryCategory = "Dormitory Content & Threat Policy";
+        updateDiagSummaryStrip();
         updateLockState(false);
         return;
       }
@@ -994,12 +1172,24 @@
       document.getElementById("ticketBoxTitle").textContent = `Submit Academic Exception Ticket for ${appName}`;
       document.getElementById("ticketDesc").innerHTML =
         `If access to <strong>${escapeHtml(appName)}</strong> is required for active coursework or research, submit a temporary timed whitelist request for Network Operations review.`;
+      lastSummaryDomain = cleaned;
+      lastSummaryCategory = info.category;
+      updateDiagSummaryStrip();
       updateLockState(info.phishing);
     }
 
     function handleDomainTyping(val) {
       clearFieldError(document.getElementById("domainInput"), "ticketFormError");
+      hideFormBanner("ticketFormNotice");
       renderTargetContext(val);
+    }
+
+    function applyQuickReason(text) {
+      const el = document.getElementById("reasonInput");
+      if (!el) return;
+      el.value = text;
+      clearFieldError(el, "ticketFormError");
+      el.focus();
     }
 
     function handleLaunchClick(anchorEl) {
@@ -1009,6 +1199,11 @@
         anchorEl.href = buildCacheBustedUrl(baseUrl);
       }
       return true;
+    }
+
+    function copyTicketCode() {
+      const code = document.getElementById("recTicketId")?.textContent || "";
+      if (code) copyToClipboard(code, "Ticket ID");
     }
 
     function renderTicketCountdown() {
@@ -1030,18 +1225,18 @@
         hintEl.textContent = "Timed exception expired. The gateway has re-enabled content blocking.";
         hintEl.classList.remove("hidden");
         stopReceiptLiveSync();
+        const nim = document.getElementById("nimInput").value.trim();
+        if (nim) loadStudentActivePasses(nim);
         return;
       }
 
-      const sec = Math.ceil(rem / 1000);
-      const mins = String(Math.floor(sec / 60)).padStart(2, "0");
-      const secs = String(sec % 60).padStart(2, "0");
+      const formatted = formatRemainingShort(rem);
       if (launchBtn.getAttribute("aria-disabled") === "true") {
         badge.className = "receipt-badge syncing";
-        badge.textContent = `ACTIVATING GATEWAY (${mins}:${secs} LEFT)`;
+        badge.textContent = `ACTIVATING GATEWAY (${formatted} LEFT)`;
       } else {
         badge.className = "receipt-badge approved";
-        badge.textContent = `ACCESS GRANTED (${mins}:${secs} LEFT)`;
+        badge.textContent = `ACCESS GRANTED (${formatted} LEFT)`;
       }
     }
 
@@ -1058,7 +1253,88 @@
       ticketPollInFlight = false;
     }
 
-    function startReceiptLiveSync(ticketCode, targetUrl, appName) {
+    function openReceiptForRow(row) {
+      const cleaned = cleanDomain(row.domain);
+      const appName = formatAppName(cleaned);
+      const targetUrl = resolveCanonicalUrl(cleaned);
+
+      document.getElementById("recTicketId").textContent = row.ticket_code;
+      document.getElementById("recNim").textContent = row.student_id;
+      document.getElementById("recDomain").textContent = targetUrl;
+      document.getElementById("recReason").textContent = row.reason || "-";
+
+      document.getElementById("ticketForm").classList.add("hidden");
+      document.getElementById("receiptCard").classList.remove("hidden");
+      startReceiptLiveSync(row.ticket_code, targetUrl, appName, row);
+    }
+
+    function applyTicketSnapshotToReceipt(data, targetUrl, appName, immediateReady = false) {
+      const badge = document.getElementById("receiptStatusBadge");
+      const launchBtn = document.getElementById("launchUnlockedBtn");
+      const hintEl = document.getElementById("receiptSyncHint");
+
+      if (data.status === "approved") {
+        activeExpiresAtMs = data.expires_at ? new Date(data.expires_at).getTime() : null;
+        if (activeExpiresAtMs && activeExpiresAtMs <= Date.now()) {
+          renderTicketCountdown();
+          return;
+        }
+
+        if (!approvalDetected) {
+          approvalDetected = true;
+          const nim = document.getElementById("nimInput").value.trim();
+          if (nim) loadStudentActivePasses(nim);
+          launchBtn.classList.remove("hidden");
+          launchBtn.href = buildCacheBustedUrl(targetUrl);
+          if (immediateReady) {
+            launchBtn.classList.remove("is-syncing");
+            launchBtn.removeAttribute("aria-disabled");
+            launchBtn.textContent = `Open ${appName} Now`;
+            hintEl.textContent = "Gateway synchronized. Click below to open with a fresh session.";
+            hintEl.classList.remove("hidden");
+          } else {
+            launchBtn.classList.add("is-syncing");
+            launchBtn.setAttribute("aria-disabled", "true");
+            launchBtn.textContent = `Activating ${appName}...`;
+            hintEl.textContent = "Approved. Waiting 1.2s for local gateway DNS flush before opening...";
+            hintEl.classList.remove("hidden");
+
+            approvalReadyTimer = setTimeout(() => {
+              approvalReadyTimer = null;
+              if (!activeTicketCode) return;
+              if (activeExpiresAtMs && activeExpiresAtMs <= Date.now()) {
+                renderTicketCountdown();
+                return;
+              }
+              launchBtn.classList.remove("is-syncing");
+              launchBtn.removeAttribute("aria-disabled");
+              launchBtn.href = buildCacheBustedUrl(targetUrl);
+              launchBtn.textContent = `Open ${appName} Now`;
+              hintEl.textContent = "Gateway synchronized. Click below to open with a fresh session.";
+              renderTicketCountdown();
+            }, GATEWAY_READY_DELAY_MS);
+          }
+
+          renderTicketCountdown();
+          if (!activeTicketCountdown && activeExpiresAtMs) {
+            activeTicketCountdown = setInterval(renderTicketCountdown, 500);
+          }
+        } else {
+          renderTicketCountdown();
+        }
+      } else if (data.status === "rejected") {
+        badge.className = "receipt-badge rejected";
+        badge.textContent = "REJECTED BY NETWORK OPS";
+        launchBtn.classList.add("hidden");
+        hintEl.textContent = "Request declined by Network Operations.";
+        hintEl.classList.remove("hidden");
+        stopReceiptLiveSync();
+        const nim = document.getElementById("nimInput").value.trim();
+        if (nim) loadStudentActivePasses(nim);
+      }
+    }
+
+    function startReceiptLiveSync(ticketCode, targetUrl, appName, initialRow = null) {
       stopReceiptLiveSync();
       activeTicketCode = ticketCode;
 
@@ -1077,6 +1353,10 @@
       hintEl.textContent = "Waiting for Network Operations approval (checking every 1s)...";
       hintEl.classList.remove("hidden");
 
+      if (initialRow && initialRow.status === "approved") {
+        applyTicketSnapshotToReceipt(initialRow, targetUrl, appName, true);
+      }
+
       const pollOnce = async () => {
         if (!supabaseClient || !activeTicketCode || ticketPollInFlight) return;
         ticketPollInFlight = true;
@@ -1085,6 +1365,8 @@
             .from("unblock_requests")
             .select("status, expires_at")
             .eq("ticket_code", activeTicketCode)
+            .order("created_at", { ascending: false })
+            .limit(1)
             .maybeSingle();
 
           if (error || !activeTicketCode) return;
@@ -1096,67 +1378,155 @@
             hintEl.textContent = "This exception ticket has been revoked or expired.";
             hintEl.classList.remove("hidden");
             stopReceiptLiveSync();
+            const nim = document.getElementById("nimInput").value.trim();
+            if (nim) loadStudentActivePasses(nim);
             return;
           }
 
-          if (data.status === "approved") {
-            activeExpiresAtMs = data.expires_at ? new Date(data.expires_at).getTime() : null;
-            if (activeExpiresAtMs && activeExpiresAtMs <= Date.now()) {
-              renderTicketCountdown();
-              return;
-            }
-
-            if (!approvalDetected) {
-              approvalDetected = true;
-              launchBtn.classList.remove("hidden");
-              launchBtn.classList.add("is-syncing");
-              launchBtn.setAttribute("aria-disabled", "true");
-              launchBtn.textContent = `Activating ${appName}...`;
-              hintEl.textContent = "Approved. Waiting 1.2s for local gateway DNS flush before opening...";
-              hintEl.classList.remove("hidden");
-
-              renderTicketCountdown();
-              if (!activeTicketCountdown && activeExpiresAtMs) {
-                activeTicketCountdown = setInterval(renderTicketCountdown, 500);
-              }
-
-              approvalReadyTimer = setTimeout(() => {
-                approvalReadyTimer = null;
-                if (!activeTicketCode) return;
-                if (activeExpiresAtMs && activeExpiresAtMs <= Date.now()) {
-                  renderTicketCountdown();
-                  return;
-                }
-                launchBtn.classList.remove("is-syncing");
-                launchBtn.removeAttribute("aria-disabled");
-                launchBtn.href = buildCacheBustedUrl(targetUrl);
-                launchBtn.textContent = `Open ${appName} Now`;
-                hintEl.textContent = "Gateway synchronized. Click below to open with a fresh session.";
-                renderTicketCountdown();
-              }, GATEWAY_READY_DELAY_MS);
-            } else {
-              renderTicketCountdown();
-            }
-          } else if (data.status === "rejected") {
-            badge.className = "receipt-badge rejected";
-            badge.textContent = "REJECTED BY NETWORK OPS";
-            launchBtn.classList.add("hidden");
-            hintEl.textContent = "Request declined by Network Operations.";
-            hintEl.classList.remove("hidden");
-            stopReceiptLiveSync();
-          }
+          applyTicketSnapshotToReceipt(data, targetUrl, appName, false);
         } finally {
           ticketPollInFlight = false;
         }
       };
 
-      activeTicketPoll = setInterval(pollOnce, TICKET_POLL_MS);
+      if (activeTicketCode) {
+        activeTicketPoll = setInterval(pollOnce, TICKET_POLL_MS);
+      }
+    }
+
+    function updateStudentPassesCountdowns() {
+      const now = Date.now();
+      let anyJustExpired = false;
+      document.querySelectorAll("#studentPassesList [data-expires-ms]").forEach((badge) => {
+        const expMs = Number(badge.getAttribute("data-expires-ms"));
+        if (!Number.isFinite(expMs) || expMs <= 0) return;
+        const remMs = expMs - now;
+        if (remMs <= 0) {
+          anyJustExpired = true;
+          return;
+        }
+        badge.textContent = `ACTIVE (${formatRemainingShort(remMs)})`;
+      });
+      if (anyJustExpired) {
+        renderStudentPassesList();
+      }
+    }
+
+    function renderStudentPassesList() {
+      const section = document.getElementById("studentPassesSection");
+      const list = document.getElementById("studentPassesList");
+      if (!section || !list) return;
+
+      const now = Date.now();
+      const liveRows = studentPassesCache.filter((t) => {
+        if (t.status === "pending") return true;
+        if (t.status === "approved") {
+          return !t.expires_at || new Date(t.expires_at).getTime() > now;
+        }
+        return false;
+      });
+
+      if (!liveRows.length) {
+        section.classList.add("hidden");
+        list.innerHTML = "";
+        lastStudentPassesStructSig = "";
+        return;
+      }
+
+      const structSig = JSON.stringify(
+        liveRows.map((t) => [t.ticket_code, t.status, cleanDomain(t.domain), t.expires_at || "", t.reason || ""])
+      );
+      section.classList.remove("hidden");
+      if (structSig === lastStudentPassesStructSig) {
+        updateStudentPassesCountdowns();
+        return;
+      }
+      lastStudentPassesStructSig = structSig;
+
+      list.innerHTML = liveRows
+        .map((t) => {
+          const cleaned = cleanDomain(t.domain);
+          const appName = formatAppName(cleaned);
+          const baseTargetUrl = resolveCanonicalUrl(cleaned);
+          const targetUrl = buildCacheBustedUrl(baseTargetUrl);
+          const isApproved = t.status === "approved";
+          const expMs = isApproved && t.expires_at ? new Date(t.expires_at).getTime() : 0;
+          const remMs = expMs ? expMs - now : 0;
+          const badgeHtml = isApproved
+            ? `<span class="receipt-badge approved" ${expMs ? `data-expires-ms="${expMs}"` : ""}>ACTIVE (${expMs ? formatRemainingShort(remMs) : "OPEN"})</span>`
+            : `<span class="receipt-badge">PENDING REVIEW</span>`;
+
+          return `
+            <div class="pass-item">
+              <div class="pass-item-main">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <strong class="mono">${escapeHtml(cleaned || t.domain)}</strong>
+                  ${badgeHtml}
+                </div>
+                <div class="mono" style="font-size:11px; color:var(--muted); margin-top:2px;">
+                  ${escapeHtml(t.ticket_code)} | ${escapeHtml(t.reason || "Academic exception")}
+                </div>
+              </div>
+              <div class="pass-item-actions">
+                ${isApproved ? `<a href="${escapeHtml(targetUrl)}" data-base-url="${escapeHtml(baseTargetUrl)}" onclick="return handleLaunchClick(this)" target="_blank" rel="noopener noreferrer" class="btn-launch" style="padding:6px 11px; font-size:11.5px;">Open ${escapeHtml(appName)}</a>` : ""}
+                <button type="button" class="btn-ghost" data-track-code="${escapeHtml(t.ticket_code)}">Track Receipt</button>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function trackPassByCode(code) {
+      const row = studentPassesCache.find((t) => t.ticket_code === code);
+      if (row) openReceiptForRow(row);
+    }
+
+    async function loadStudentActivePasses(rawNim, autoOpenMatchingDomain = null) {
+      const nim = String(rawNim || "").trim();
+      if (!nim) {
+        studentPassesCache = [];
+        renderStudentPassesList();
+        return [];
+      }
+      if (!supabaseClient) return [];
+      const seq = ++passesRequestSeq;
+      try {
+        const { data, error } = await supabaseClient
+          .from("unblock_requests")
+          .select("*")
+          .eq("student_id", nim)
+          .order("created_at", { ascending: false })
+          .limit(8);
+
+        if (seq !== passesRequestSeq) return [];
+        if (error || !Array.isArray(data)) return [];
+        const now = Date.now();
+        studentPassesCache = data.filter((t) => {
+          if (t.status === "pending") return true;
+          if (t.status === "approved") return !t.expires_at || new Date(t.expires_at).getTime() > now;
+          return false;
+        });
+        renderStudentPassesList();
+
+        if (!activeTicketCode && autoOpenMatchingDomain) {
+          const targetClean = cleanDomain(autoOpenMatchingDomain);
+          const match = studentPassesCache.find((t) => cleanDomain(t.domain) === targetClean);
+          if (match) {
+            openReceiptForRow(match);
+          }
+        }
+        return studentPassesCache;
+      } catch {
+        return [];
+      }
     }
 
     async function submitExceptionTicket(e) {
       e.preventDefault();
       if (currentPhishing) return;
       hideFormBanner("ticketFormError");
+      hideFormBanner("ticketFormNotice");
 
       const nimEl = document.getElementById("nimInput");
       const domainEl = document.getElementById("domainInput");
@@ -1168,7 +1538,8 @@
       const validation = validateDomain(rawDomain);
       if (!validation.valid) {
         domainEl.classList.add("input-invalid");
-        showInvalidModal(rawDomain, validation.reason, domainEl);
+        showFormBanner("ticketFormError", validation.reason);
+        domainEl.focus();
         return;
       }
       if (!nim) {
@@ -1179,7 +1550,7 @@
       }
       if (!reason) {
         reasonEl.classList.add("input-invalid");
-        showFormBanner("ticketFormError", "Please enter your course or academic purpose.");
+        showFormBanner("ticketFormError", "Please enter your course or academic purpose (or pick a quick preset).");
         reasonEl.focus();
         return;
       }
@@ -1194,44 +1565,77 @@
       const appName = formatAppName(domain);
       const targetUrl = resolveCanonicalUrl(domain, document.getElementById("diagUrl").textContent.startsWith("http") ? document.getElementById("diagUrl").textContent : null);
       const category = document.getElementById("diagCategory").textContent;
-      const ticketCode = `REQ-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-
       const btn = document.getElementById("submitBtn");
       btn.disabled = true;
-      btn.textContent = "Submitting Ticket...";
+      btn.textContent = "Checking Passes...";
 
-      if (supabaseClient) {
-        const { error } = await supabaseClient.from("unblock_requests").insert([
-          { ticket_code: ticketCode, student_id: nim, domain, category, reason, status: "pending" }
-        ]);
-        if (error) {
-          showFormBanner("ticketFormError", `Could not submit ticket: ${error.message}`);
-          btn.disabled = false;
-          btn.textContent = "Submit Exception Ticket";
-          return;
+      try {
+        if (supabaseClient) {
+          const { data: existingRows } = await supabaseClient
+            .from("unblock_requests")
+            .select("*")
+            .eq("student_id", nim)
+            .eq("domain", domain)
+            .in("status", ["pending", "approved"])
+            .order("created_at", { ascending: false })
+            .limit(3);
+
+          const now = Date.now();
+          const liveExisting = Array.isArray(existingRows)
+            ? existingRows.find((r) => r.status === "pending" || !r.expires_at || new Date(r.expires_at).getTime() > now)
+            : null;
+
+          if (liveExisting) {
+            showFormBanner("ticketFormNotice", `Existing live ticket ${liveExisting.ticket_code} found for ${domain}. Restored below.`);
+            openReceiptForRow(liveExisting);
+            loadStudentActivePasses(nim);
+            return;
+          }
+
+          btn.textContent = "Submitting Ticket...";
+          const ticketCode = `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+          const { error } = await supabaseClient.from("unblock_requests").insert([
+            { ticket_code: ticketCode, student_id: nim, domain, category, reason, status: "pending" }
+          ]);
+          if (error) {
+            showFormBanner("ticketFormError", `Could not submit ticket: ${error.message}`);
+            return;
+          }
+
+          document.getElementById("recTicketId").textContent = ticketCode;
+          document.getElementById("recNim").textContent = nim;
+          document.getElementById("recDomain").textContent = targetUrl;
+          document.getElementById("recReason").textContent = reason;
+          document.getElementById("ticketForm").classList.add("hidden");
+          document.getElementById("receiptCard").classList.remove("hidden");
+          startReceiptLiveSync(ticketCode, targetUrl, appName);
+          loadStudentActivePasses(nim);
+        } else {
+          const ticketCode = `REQ-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+          document.getElementById("recTicketId").textContent = ticketCode;
+          document.getElementById("recNim").textContent = nim;
+          document.getElementById("recDomain").textContent = targetUrl;
+          document.getElementById("recReason").textContent = reason;
+          document.getElementById("ticketForm").classList.add("hidden");
+          document.getElementById("receiptCard").classList.remove("hidden");
+          startReceiptLiveSync(ticketCode, targetUrl, appName);
         }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Submit Exception Ticket";
       }
-
-      btn.disabled = false;
-      btn.textContent = "Submit Exception Ticket";
-
-      document.getElementById("recTicketId").textContent = ticketCode;
-      document.getElementById("recNim").textContent = nim;
-      document.getElementById("recDomain").textContent = targetUrl;
-      document.getElementById("recReason").textContent = reason;
-
-      document.getElementById("ticketForm").classList.add("hidden");
-      document.getElementById("receiptCard").classList.remove("hidden");
-      startReceiptLiveSync(ticketCode, targetUrl, appName);
     }
 
     function resetTicketForm() {
       stopReceiptLiveSync();
       hideFormBanner("ticketFormError");
+      hideFormBanner("ticketFormNotice");
       document.getElementById("reasonInput").value = "";
       document.getElementById("receiptSyncHint").classList.add("hidden");
       document.getElementById("receiptCard").classList.add("hidden");
       if (!currentPhishing) document.getElementById("ticketForm").classList.remove("hidden");
+      const nim = document.getElementById("nimInput").value.trim();
+      if (nim) loadStudentActivePasses(nim);
     }
 
     // =========================================================================
@@ -1264,6 +1668,8 @@
 
     let macPollTimer = null;
     let captiveRedirectTimer = null;
+    let activePendingMac = null;
+    let macPollInFlight = false;
 
     function getOsCaptiveProbeUrl() {
       const ua = navigator.userAgent || "";
@@ -1281,7 +1687,6 @@
       }
       if (new URLSearchParams(window.location.search).get("captive") === "1") {
         if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
-        // Wait 3.5s so the gateway poll updates PF/WinDivert before the OS re-probes
         captiveRedirectTimer = setTimeout(() => {
           window.location.href = probeUrl;
         }, 3500);
@@ -1291,8 +1696,44 @@
     function stopMacPoll() {
       if (macPollTimer) clearInterval(macPollTimer);
       macPollTimer = null;
+      macPollInFlight = false;
       if (captiveRedirectTimer) clearTimeout(captiveRedirectTimer);
       captiveRedirectTimer = null;
+    }
+
+    function startMacPoll(mac) {
+      stopMacPoll();
+      activePendingMac = mac;
+      const badge = document.getElementById("macReceiptBadge");
+      const pollOnce = async () => {
+        if (!supabaseClient || macPollInFlight || !activePendingMac) return;
+        macPollInFlight = true;
+        try {
+          const { data: rows, error } = await supabaseClient.rpc("device_status", { p_mac: mac });
+          if (error) return;
+          const data = rows && rows[0];
+          if (data) {
+            document.getElementById("macRecSpeed").textContent = `${data.speed_limit_mbps} Mbps`;
+            document.getElementById("macRecQuota").textContent = `${data.quota_mb} MB`;
+            if (data.status === "approved") {
+              badge.className = "receipt-badge approved";
+              badge.textContent = "APPROVED - FINISHING WI-FI SIGN-IN...";
+              activePendingMac = null;
+              stopMacPoll();
+              triggerCaptiveDismissal();
+            } else if (data.status === "blocked") {
+              badge.className = "receipt-badge rejected";
+              badge.textContent = "BLOCKED BY NETWORK OPS";
+              activePendingMac = null;
+              stopMacPoll();
+            }
+          }
+        } catch {
+        } finally {
+          macPollInFlight = false;
+        }
+      };
+      macPollTimer = setInterval(pollOnce, MAC_POLL_MS);
     }
 
     async function submitMacRegistration(e) {
@@ -1305,6 +1746,7 @@
       const nim = nimEl.value.trim();
       const deviceName = devEl.value.trim();
       const mac = normalizeMac(macEl.value.trim());
+      macEl.value = mac;
 
       if (!nim) {
         nimEl.classList.add("input-invalid");
@@ -1320,7 +1762,8 @@
       }
       if (!/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) {
         macEl.classList.add("input-invalid");
-        showInvalidModal(mac || "(empty)", "MAC address must be 12 hexadecimal digits (format: AA:BB:CC:DD:EE:FF).", macEl);
+        showFormBanner("macFormError", "MAC address must contain 12 hexadecimal digits (format: AA:BB:CC:DD:EE:FF).");
+        macEl.focus();
         return;
       }
 
@@ -1330,84 +1773,63 @@
       btn.disabled = true;
       btn.textContent = "Registering MAC...";
 
-      if (supabaseClient) {
-        const { data: existingDevs } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
-        if (Array.isArray(existingDevs)) {
-          if (existingDevs.some((d) => normalizeMac(d.mac_address) === mac)) {
-            showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
-            btn.disabled = false;
-            btn.textContent = "Register Device MAC";
-            return;
+      try {
+        if (supabaseClient) {
+          const { data: existingDevs } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
+          if (Array.isArray(existingDevs)) {
+            if (existingDevs.some((d) => normalizeMac(d.mac_address) === mac)) {
+              showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
+              return;
+            }
+            if (existingDevs.length >= 2) {
+              showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
+              return;
+            }
           }
-          if (existingDevs.length >= 2) {
-            showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
-            btn.disabled = false;
-            btn.textContent = "Register Device MAC";
+
+          const { error } = await supabaseClient.from("registered_devices").insert({
+            student_id: nim,
+            device_name: deviceName,
+            mac_address: mac,
+            status: "pending",
+            speed_limit_mbps: 5,
+            quota_mb: 3072
+          });
+
+          if (error) {
+            if (error.code === "23505") {
+              showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
+            } else if (error.code === "42501") {
+              showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
+            } else {
+              showFormBanner("macFormError", `Database error: ${error.message}`);
+            }
             return;
           }
         }
 
-        const { error } = await supabaseClient.from("registered_devices").insert({
-          student_id: nim,
-          device_name: deviceName,
-          mac_address: mac,
-          status: "pending",
-          speed_limit_mbps: 5,
-          quota_mb: 3072
-        });
+        document.getElementById("macRecNim").textContent = nim;
+        document.getElementById("macRecAddr").textContent = mac;
+        document.getElementById("macForm").classList.add("hidden");
+        document.getElementById("macReceiptCard").classList.remove("hidden");
 
-        if (error) {
-          if (error.code === "23505") {
-            showFormBanner("macFormError", "This MAC address is already registered. Ask Network Operations if you need it changed.");
-          } else if (error.code === "42501") {
-            showFormBanner("macFormError", "Policy Limit: Maximum 2 registered devices allowed per Student NIM.");
-          } else {
-            showFormBanner("macFormError", `Database error: ${error.message}`);
-          }
-          btn.disabled = false;
-          btn.textContent = "Register Device MAC";
-          return;
-        }
+        const badge = document.getElementById("macReceiptBadge");
+        badge.className = "receipt-badge";
+        badge.textContent = "PENDING GATEWAY APPROVAL";
+        const finishBtn = document.getElementById("finishCaptiveBtn");
+        if (finishBtn) finishBtn.classList.add("hidden");
+
+        startMacPoll(mac);
+      } catch (err) {
+        showFormBanner("macFormError", `Network error: ${err?.message || "Could not reach Supabase"}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Register Device MAC";
       }
-
-      btn.disabled = false;
-      btn.textContent = "Register Device MAC";
-
-      document.getElementById("macRecNim").textContent = nim;
-      document.getElementById("macRecAddr").textContent = mac;
-      document.getElementById("macForm").classList.add("hidden");
-      document.getElementById("macReceiptCard").classList.remove("hidden");
-
-      const badge = document.getElementById("macReceiptBadge");
-      badge.className = "receipt-badge";
-      badge.textContent = "PENDING GATEWAY APPROVAL";
-      const finishBtn = document.getElementById("finishCaptiveBtn");
-      if (finishBtn) finishBtn.classList.add("hidden");
-
-      stopMacPoll();
-      macPollTimer = setInterval(async () => {
-        if (!supabaseClient) return;
-        const { data: rows } = await supabaseClient.rpc("device_status", { p_mac: mac });
-        const data = rows && rows[0];
-
-        if (data) {
-          document.getElementById("macRecSpeed").textContent = `${data.speed_limit_mbps} Mbps`;
-          document.getElementById("macRecQuota").textContent = `${data.quota_mb} MB`;
-          if (data.status === "approved") {
-            badge.className = "receipt-badge approved";
-            badge.textContent = "APPROVED - FINISHING WI-FI SIGN-IN...";
-            stopMacPoll();
-            triggerCaptiveDismissal();
-          } else if (data.status === "blocked") {
-            badge.className = "receipt-badge rejected";
-            badge.textContent = "BLOCKED BY NETWORK OPS";
-            stopMacPoll();
-          }
-        }
-      }, MAC_POLL_MS);
     }
 
     function resetMacForm() {
+      activePendingMac = null;
       stopMacPoll();
       hideFormBanner("macFormError");
       const finishBtn = document.getElementById("finishCaptiveBtn");
@@ -1424,6 +1846,8 @@
     // =========================================================================
     let quotaPollTimer = null;
     let activeQuotaNim = "";
+    let quotaRequestSeq = 0;
+    let lastQuotaDataSig = "";
 
     function stopQuotaLiveSync() {
       if (quotaPollTimer) clearInterval(quotaPollTimer);
@@ -1446,28 +1870,46 @@
       const nim = document.getElementById("quotaNimInput").value.trim();
       if (!nim) return;
       syncNimInputs(nim);
+      lastQuotaDataSig = "";
       await fetchStudentDevices(nim);
       startQuotaLiveSync(nim);
     }
 
     async function fetchStudentDevices(nim, silent = false) {
       const container = document.getElementById("studentDevicesList");
+      const countEl = document.getElementById("quotaDevicesCount");
       if (!supabaseClient) {
         container.innerHTML = `<div class="alert-banner warn" role="alert"><span>Supabase client is not connected. Verify <code>web/config.js</code>.</span></div>`;
         return;
       }
 
+      const seq = ++quotaRequestSeq;
       if (!silent) {
+        lastQuotaDataSig = "";
         container.innerHTML = `<div class="info-box" style="margin-bottom:0;">Querying gateway telemetry for NIM ${escapeHtml(nim)}...</div>`;
       }
-      const { data, error } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim });
+      let data, error;
+      try {
+        ({ data, error } = await supabaseClient.rpc("devices_by_nim", { p_nim: nim }));
+      } catch (err) {
+        if (seq !== quotaRequestSeq) return;
+        container.innerHTML = `<div class="alert-banner error" role="alert"><span>Telemetry query failed: ${escapeHtml(err?.message || "Network error")}</span></div>`;
+        return;
+      }
+      if (seq !== quotaRequestSeq) return;
 
       if (error) {
         container.innerHTML = `<div class="alert-banner error" role="alert"><span>Telemetry query failed: ${escapeHtml(error.message)}</span></div>`;
         return;
       }
 
-      if (!data || !data.length) {
+      const list = Array.isArray(data) ? data : [];
+      if (countEl) {
+        countEl.textContent = `${list.length} / 2 Devices Registered`;
+      }
+
+      if (!list.length) {
+        lastQuotaDataSig = "";
         container.innerHTML = `
           <div class="info-box" style="margin-bottom:0;">
             No devices registered under NIM <strong>${escapeHtml(nim)}</strong>.
@@ -1477,14 +1919,43 @@
         return;
       }
 
-      const syncNote = `<div class="mono" style="font-size:11px; color:var(--label); margin-bottom:8px;">Live telemetry | auto-refreshing every 3s | updated ${formatWibTimeOnly()}</div>`;
-      container.innerHTML = syncNote + data
+      const quotaSig = JSON.stringify({
+        nim,
+        rows: list.map((d) => [
+          d.id, d.device_name, d.mac_address, d.status,
+          d.used_mb, d.quota_mb, d.is_throttled, d.speed_limit_mbps, d.last_ip
+        ])
+      });
+      const updatedTxt = `Live telemetry | auto-refreshing every 3s | updated ${formatWibTimeOnly()}`;
+      if (silent && quotaSig === lastQuotaDataSig) {
+        const tsEl = document.getElementById("quotaSyncTimestamp");
+        if (tsEl) {
+          tsEl.textContent = updatedTxt;
+          return;
+        }
+      }
+      lastQuotaDataSig = quotaSig;
+
+      const syncNote = `<div id="quotaSyncTimestamp" class="mono" style="font-size:11px; color:var(--label); margin-bottom:8px;">${updatedTxt}</div>`;
+      container.innerHTML = syncNote + list
         .map((d) => {
           const used = Number(d.used_mb || 0).toFixed(1);
-          const quota = Number(d.quota_mb || 3072);
+          const quota = Number(d.quota_mb ?? 3072);
           const pct = quota > 0 ? Math.min(100, Math.round((Number(used) / quota) * 100)) : 0;
           const throttled = Boolean(d.is_throttled) || Number(used) >= quota;
-          const activeSpeed = throttled ? "0.5 Mbps (THROTTLED)" : `${d.speed_limit_mbps} Mbps`;
+
+          let activeSpeed = `${d.speed_limit_mbps} Mbps`;
+          let speedColor = "var(--text)";
+          if (d.status === "blocked") {
+            activeSpeed = "0 Mbps (BLOCKED)";
+            speedColor = "var(--red)";
+          } else if (d.status === "pending") {
+            activeSpeed = "0 Mbps (PENDING APPROVAL)";
+            speedColor = "var(--amber)";
+          } else if (throttled) {
+            activeSpeed = "0.5 Mbps (THROTTLED)";
+            speedColor = "var(--red)";
+          }
 
           let statusClass = "receipt-badge";
           let statusLabel = "PENDING";
@@ -1495,12 +1966,15 @@
             <div class="receipt-card">
               <div class="receipt-top">
                 <span class="receipt-heading">${escapeHtml(d.device_name)} | ${escapeHtml(d.mac_address)}</span>
-                <span class="${statusClass}">${statusLabel}</span>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <button type="button" class="btn-ghost" data-copy-mac="${escapeHtml(d.mac_address)}" style="padding:3px 8px; font-size:11px;">Copy MAC</button>
+                  <span class="${statusClass}">${statusLabel}</span>
+                </div>
               </div>
               <div class="receipt-grid" style="margin-bottom: 6px;">
                 <div>
                   <div class="r-label">Gateway Speed Cap</div>
-                  <div class="r-val" style="color:${throttled ? "var(--red)" : "var(--text)"};">${activeSpeed}</div>
+                  <div class="r-val" style="color:${speedColor};">${activeSpeed}</div>
                 </div>
                 <div>
                   <div class="r-label">Assigned Local IP</div>
@@ -1522,14 +1996,38 @@
     // =========================================================================
     // 8. INITIALIZATION & URL QUERY HYDRATION
     // =========================================================================
-    try {
-      const savedNim = localStorage.getItem("studyshield_last_nim");
-      if (savedNim) syncNimInputs(savedNim);
-    } catch {}
+    document.getElementById("studentPassesList").addEventListener("click", (ev) => {
+      const trackBtn = ev.target.closest("[data-track-code]");
+      if (trackBtn) {
+        trackPassByCode(trackBtn.getAttribute("data-track-code"));
+      }
+    });
 
+    document.getElementById("studentDevicesList").addEventListener("click", (ev) => {
+      const copyBtn = ev.target.closest("[data-copy-mac]");
+      if (copyBtn) {
+        copyToClipboard(copyBtn.getAttribute("data-copy-mac"), "MAC Address");
+      }
+    });
+
+    updateThemeButtonLabel();
+    updateStudyWindowPill();
     detectRealNetworkTelemetry();
     document.getElementById("diagTimestamp").textContent = formatWibTimestamp();
-    setInterval(() => { document.getElementById("diagTimestamp").textContent = formatWibTimestamp(); }, 1000);
+    setInterval(() => {
+      document.getElementById("diagTimestamp").textContent = formatWibTimestamp();
+      updateStudyWindowPill();
+      if (studentPassesCache.length) {
+        updateStudentPassesCountdowns();
+        passesRefreshTick += 1;
+        if (passesRefreshTick % 4 === 0 && !document.getElementById("panelContent").classList.contains("hidden")) {
+          const nim = document.getElementById("nimInput").value.trim();
+          if (nim && studentPassesCache.some((t) => t.status === "pending" || t.status === "approved")) {
+            loadStudentActivePasses(nim);
+          }
+        }
+      }
+    }, 1000);
     document.getElementById("diagRef").textContent = generateIncidentRef();
 
     const params = new URLSearchParams(window.location.search);
@@ -1542,6 +2040,14 @@
     } else {
       renderTargetContext("");
     }
+
+    try {
+      const savedNim = localStorage.getItem("studyshield_last_nim");
+      if (savedNim) {
+        syncNimInputs(savedNim);
+        loadStudentActivePasses(savedNim, queryDomain || null);
+      }
+    } catch {}
 
     const queryMac = params.get("mac");
     if (queryMac) {

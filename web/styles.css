@@ -1,6 +1,7 @@
-/* StudyShield NAC — Shared Design Tokens & Base Styles */
+/* StudyShield NAC - Shared Design Tokens & Base Styles */
 
 :root {
+  color-scheme: light;
   --bg: #f3f4f6;
   --surface: #ffffff;
   --subtle-bg: #f9fafb;
@@ -12,13 +13,14 @@
   --label: #555e6d;
   --navy: #0f294a;
   --navy-dark: #091b32;
+  --navy-ink: #0f294a;
   --red: #b91c1c;
   --red-bg: #fef2f2;
   --red-border: #fecaca;
   --green: #15803d;
   --green-bg: #f0fdf4;
   --green-border: #bbf7d0;
-  --amber: #b45309;
+  --amber: #92400e;
   --amber-bg: #fffbeb;
   --amber-border: #fde68a;
   --blue: #1d4ed8;
@@ -26,6 +28,32 @@
   --blue-border: #bfdbfe;
   --mono: "SF Mono", "Menlo", "Consolas", "Courier New", monospace;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f141c;
+  --surface: #161d29;
+  --subtle-bg: #1e2736;
+  --border: #2e3b4e;
+  --border-light: #243042;
+  --border-strong: #475569;
+  --text: #f3f4f6;
+  --muted: #cbd5e1;
+  --label: #94a3b8;
+  --navy-ink: #93c5fd;
+  --red: #fca5a5;
+  --red-bg: #2e161a;
+  --red-border: #7f1d1d;
+  --green: #86efac;
+  --green-bg: #10291c;
+  --green-border: #166534;
+  --amber: #fde68a;
+  --amber-bg: #2b2110;
+  --amber-border: #78350f;
+  --blue: #bfdbfe;
+  --blue-bg: #16233d;
+  --blue-border: #1e40af;
 }
 
 * {
@@ -40,12 +68,14 @@ body {
   color: var(--text);
   font-size: 14px;
   line-height: 1.5;
+  overflow-x: hidden;
 }
 
 /* Interactive affordances & keyboard focus */
 a[href],
 button:not(:disabled),
 select:not(:disabled),
+summary,
 label[for] {
   cursor: pointer;
 }
@@ -61,8 +91,9 @@ a:focus-visible,
 button:focus-visible,
 select:focus-visible,
 input:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--navy);
+textarea:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--navy-ink);
   outline-offset: 2px;
 }
 
@@ -88,7 +119,7 @@ textarea:focus-visible {
   margin-bottom: 4px;
 }
 
-/* Inline status / error banners (non-blocking replacement for alert()) */
+/* Inline status / error banners */
 .alert-banner {
   display: flex;
   align-items: flex-start;
@@ -129,7 +160,7 @@ textarea:focus-visible {
   background: var(--blue-bg);
   border-color: var(--blue-border);
   border-left-color: var(--blue);
-  color: var(--navy);
+  color: var(--navy-ink);
 }
 
 .alert-dismiss {
@@ -143,34 +174,251 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-/* Shared layout & modal primitives */
+/* Live WIB study hours indicator */
+.study-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--subtle-bg);
+  color: var(--text);
+}
+
+.study-pill.active-window {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+
+.study-pill.open-window {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+
+.theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 2px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  transition: background-color 0.15s ease;
+}
+
+.theme-btn:hover {
+  background: var(--subtle-bg);
+}
+
+@media (max-width: 560px) {
+  .theme-btn {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+}
+
+/* Collapsible disclosures */
+.collapsible-box {
+  background: var(--subtle-bg);
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  margin-bottom: 16px;
+}
+
+.collapsible-box summary {
+  list-style: none;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--navy-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.collapsible-box summary::-webkit-details-marker {
+  display: none;
+}
+
+.collapsible-box summary::after {
+  content: "+";
+  font-family: var(--mono);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.collapsible-box[open] summary {
+  border-bottom: 1px solid var(--border-light);
+}
+
+.collapsible-box[open] summary::after {
+  content: "-";
+}
+
+.collapsible-content {
+  padding: 12px;
+}
+
+/* Chip buttons for presets and filters */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chip-btn:hover:not(:disabled) {
+  background: var(--subtle-bg);
+  border-color: var(--border-strong);
+}
+
+.chip-btn.active {
+  background: var(--navy);
+  border-color: var(--navy-dark);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .chip-btn.active {
+  background: #2563eb;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+@media (max-width: 560px) {
+  .chip-btn {
+    min-height: 40px;
+    padding: 6px 12px;
+  }
+  .alert-dismiss {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .domain-chip-del {
+    padding: 2px 6px;
+  }
+}
+
+/* Panel 3 domain chips & inline add form */
+.domain-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.domain-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--border);
+  background: var(--subtle-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.domain-chip-del {
+  background: none;
+  border: none;
+  color: var(--red);
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 3px;
+}
+
+.domain-chip-del:hover {
+  background: var(--red-bg);
+}
+
+.domain-add-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.domain-add-form input[type="text"] {
+  width: 210px;
+  max-width: 100%;
+  padding: 5px 8px;
+  font-size: 11.5px;
+}
+
+/* Inline two-step confirmation bar */
+.inline-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+/* Non-blocking floating toast */
+.toast-bar {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 120;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 3px;
+  border: 1px solid var(--navy-dark);
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(8px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.toast-bar.open {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Shared layout */
 .footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-}
-
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(17, 24, 39, 0.6);
-  display: none;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  z-index: 100;
-}
-
-.modal-backdrop.open {
-  display: flex;
-}
-
-.modal-box {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  width: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

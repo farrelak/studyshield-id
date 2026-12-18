@@ -1,17 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>StudyShield NAC - Network Operations Admin Console</title>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("studyshield_theme");
+        if (t === "dark" || t === "light") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch (_e) {}
+    })();
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="./styles.css" />
   <style>
-    .topbar { background-color: var(--navy); color: #ffffff; border-bottom: 3px solid var(--navy-dark); padding: 13px 20px; }
+    .topbar { background-color: #0f294a; color: #ffffff; border-bottom: 3px solid #091b32; padding: 13px 20px; }
     .topbar-inner { max-width: 1180px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
-    .brand-title { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.3; }
+    .brand-title { font-size: 14px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.3; color: #ffffff; }
     .brand-sub { font-family: var(--mono); font-size: 11px; color: #cbd5e1; margin-top: 2px; }
     .status-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -30,7 +40,7 @@
     .subbar { background: var(--surface); border-bottom: 1px solid var(--border); padding: 8px 20px; }
     .subbar-inner { max-width: 1180px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
 
-    .container { max-width: 1180px; margin: 20px auto; padding: 0 20px 40px; }
+    .container { max-width: 1180px; margin: 20px auto; padding: 0 20px 44px; }
 
     .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; margin-bottom: 20px; }
     .panel-header {
@@ -48,7 +58,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      color: var(--navy);
+      color: var(--navy-ink);
       display: flex;
       align-items: center;
       gap: 8px;
@@ -56,6 +66,25 @@
     }
     .panel-body { padding: 16px; }
 
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .toolbar-row .chip-row {
+      margin-top: 0;
+    }
+
+    .search-box {
+      width: 260px;
+      max-width: 100%;
+    }
+
+    .table-scroll { width: 100%; overflow-x: auto; }
     table.data-table { width: 100%; border-collapse: collapse; font-size: 12px; }
     table.data-table th {
       text-align: left;
@@ -63,13 +92,13 @@
       background: var(--subtle-bg);
       border: 1px solid var(--border);
       font-weight: 700;
-      color: var(--navy);
+      color: var(--navy-ink);
       text-transform: uppercase;
       font-size: 10.5px;
       letter-spacing: 0.03em;
       white-space: nowrap;
     }
-    table.data-table td { padding: 8px 8px; border: 1px solid var(--border); vertical-align: middle; }
+    table.data-table td { padding: 8px 8px; border: 1px solid var(--border); vertical-align: middle; color: var(--text); }
 
     input[type="text"], input[type="email"], input[type="password"] {
       width: 100%;
@@ -82,8 +111,8 @@
       color: var(--text);
     }
     input[type="text"]:focus, input[type="email"]:focus, input[type="password"]:focus, select.duration-select:focus {
-      border-color: var(--navy);
-      box-shadow: 0 0 0 2px rgba(15, 41, 74, 0.18);
+      border-color: var(--navy-ink);
+      box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.22);
       outline: none;
     }
 
@@ -121,9 +150,11 @@
     }
     .btn:active:not(:disabled) { transform: translateY(1px); }
     .btn:disabled { opacity: 0.6; }
-    .btn-primary { background: var(--navy); color: #ffffff; border-color: var(--navy-dark); }
-    .btn-primary:hover:not(:disabled) { background: var(--navy-dark); }
-    .btn-approve { background: var(--green); color: #ffffff; border-color: #166534; padding: 5px 9px; font-size: 11.5px; }
+    .btn-primary { background: #0f294a; color: #ffffff; border-color: #091b32; }
+    .btn-primary:hover:not(:disabled) { background: #091b32; }
+    html[data-theme="dark"] .btn-primary { background: #2563eb; border-color: #1d4ed8; }
+    html[data-theme="dark"] .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+    .btn-approve { background: #15803d; color: #ffffff; border-color: #166534; padding: 5px 9px; font-size: 11.5px; }
     .btn-approve:hover:not(:disabled) { background: #166534; }
     .btn-reject { background: var(--surface); color: var(--red); border-color: var(--red); padding: 5px 9px; font-size: 11.5px; }
     .btn-reject:hover:not(:disabled) { background: var(--red-bg); }
@@ -140,8 +171,8 @@
     .timer-pill { display: inline-block; font-family: var(--mono); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 2px; background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-border); white-space: nowrap; }
     .timer-pill.expiring { background: var(--red-bg); color: var(--red); border-color: var(--red-border); }
 
-    .mini-bar { width: 100%; height: 6px; background: #e5e7eb; border-radius: 2px; overflow: hidden; margin-top: 4px; }
-    .mini-bar-fill { height: 100%; background: var(--navy); }
+    .mini-bar { width: 100%; height: 6px; background: var(--border-light); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+    .mini-bar-fill { height: 100%; background: var(--navy-ink); }
     .mini-bar-fill.over { background: var(--red); }
 
     .notice-bar {
@@ -194,7 +225,7 @@
       font-family: var(--mono);
       font-size: 20px;
       font-weight: 700;
-      color: var(--navy);
+      color: var(--navy-ink);
       line-height: 1.25;
     }
     .kpi-sub {
@@ -222,7 +253,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.03em;
-      color: var(--navy);
+      color: var(--navy-ink);
       margin-bottom: 10px;
     }
     .chart-canvas-wrap {
@@ -233,7 +264,7 @@
 
     .rule-note {
       display: inline-block;
-      margin-top: 4px;
+      margin-top: 6px;
       font-size: 10.5px;
       font-family: var(--mono);
       color: var(--green);
@@ -246,7 +277,8 @@
     @media (max-width: 560px) {
       .kpi-grid { grid-template-columns: 1fr; }
       .container { padding: 0 12px 32px; }
-      .btn { min-height: 36px; }
+      .btn { min-height: 38px; }
+      .search-box { width: 100%; }
     }
 
     .footer {
@@ -271,7 +303,7 @@
       <div class="status-strip">
         <span id="dbStatusBadge" class="sys-badge warn">DB: LOCAL DEMO MODE</span>
         <span id="gatewayStatusBadge" class="sys-badge warn">GATEWAY: STANDBY</span>
-        <span class="sys-badge ok">STUDY HOURS: 19:00-23:00 WIB</span>
+        <span id="adminStudyHoursBadge" class="sys-badge ok">STUDY HOURS: 19:00-23:00 WIB</span>
       </div>
     </div>
   </header>
@@ -279,7 +311,8 @@
   <nav class="subbar" aria-label="Admin Navigation">
     <div class="subbar-inner">
       <span class="mono" style="color: var(--muted);">ADMIN ENDPOINT: /admin.html</span>
-      <div style="display: flex; gap: 8px; align-items: center;">
+      <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+        <button type="button" id="adminThemeToggleBtn" class="theme-btn" onclick="toggleAdminTheme()">Theme: Light</button>
         <a href="./index.html" target="_blank" rel="noopener noreferrer" class="btn btn-outline">Open Student Portal</a>
         <button type="button" id="signOutBtn" class="btn btn-outline hidden" onclick="signOutAdmin()">Sign Out</button>
       </div>
@@ -383,29 +416,41 @@
           </span>
           <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
             <span id="apiSyncStatus" class="mono" style="font-size: 11px; color: var(--muted);">Live sync every 2s</span>
+            <button type="button" id="approveAllPendingBtn" class="btn btn-approve hidden" onclick="approveAllPendingTickets()">Approve All Pending</button>
             <button type="button" class="btn btn-outline" onclick="refreshAllData()">Refresh</button>
-            <button type="button" class="btn btn-reject" onclick="purgeAllTickets()">Reset Queue</button>
+            <span id="resetQueueArea" class="inline-confirm">
+              <button type="button" id="resetQueueBtn" class="btn btn-reject" onclick="armResetQueue()">Reset Queue</button>
+            </span>
           </div>
         </div>
-        <div class="panel-body" style="overflow-x: auto;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Ticket ID</th>
-                <th>Student NIM</th>
-                <th>Target Domain</th>
-                <th>Academic Purpose</th>
-                <th>Status</th>
-                <th>TTL / Auto-Delete</th>
-                <th>Timed Decision (NextDNS API)</th>
-              </tr>
-            </thead>
-            <tbody id="ticketsTableBody">
-              <tr>
-                <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading tickets...</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="panel-body">
+          <div class="toolbar-row">
+            <div class="chip-row" role="group" aria-label="Ticket status filter">
+              <button type="button" class="chip-btn active" data-tfilter="all" onclick="setTicketFilter('all')">All Tickets</button>
+              <button type="button" class="chip-btn" data-tfilter="pending" onclick="setTicketFilter('pending')">Pending</button>
+              <button type="button" class="chip-btn" data-tfilter="approved" onclick="setTicketFilter('approved')">Active Access</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Ticket ID</th>
+                  <th>Student NIM</th>
+                  <th>Target Domain</th>
+                  <th>Academic Purpose</th>
+                  <th>Status</th>
+                  <th>TTL / Auto-Delete</th>
+                  <th>Timed Decision (NextDNS API)</th>
+                </tr>
+              </thead>
+              <tbody id="ticketsTableBody">
+                <tr>
+                  <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading tickets...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -420,25 +465,40 @@
             <button type="button" class="btn btn-outline" onclick="exportRouterAcl()">Export Router ACL (JSON)</button>
           </div>
         </div>
-        <div class="panel-body" style="overflow-x: auto;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Student NIM</th>
-                <th>Device</th>
-                <th>MAC Address &amp; IP</th>
-                <th>NAC Status</th>
-                <th>Speed Cap (Gateway)</th>
-                <th>Data Capacity &amp; Usage</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="devicesTableBody">
-              <tr>
-                <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading registered devices...</td>
-              </tr>
-            </tbody>
-          </table>
+        <div class="panel-body">
+          <div class="toolbar-row">
+            <div class="chip-row" role="group" aria-label="Device status filter">
+              <button type="button" class="chip-btn active" data-dfilter="all" onclick="setDeviceFilter('all')">All</button>
+              <button type="button" class="chip-btn" data-dfilter="online" onclick="setDeviceFilter('online')">Online</button>
+              <button type="button" class="chip-btn" data-dfilter="pending" onclick="setDeviceFilter('pending')">Pending</button>
+              <button type="button" class="chip-btn" data-dfilter="throttled" onclick="setDeviceFilter('throttled')">Throttled</button>
+              <button type="button" class="chip-btn" data-dfilter="tether" onclick="setDeviceFilter('tether')">Tether Suspected</button>
+            </div>
+            <div class="search-box">
+              <label for="deviceSearchInput" class="hidden">Search registered devices</label>
+              <input type="text" id="deviceSearchInput" placeholder="Search NIM, device, MAC, or IP..." oninput="handleDeviceSearch(this.value)" />
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Student NIM</th>
+                  <th>Device</th>
+                  <th>MAC Address &amp; IP</th>
+                  <th>NAC Status</th>
+                  <th>Speed Cap (Gateway)</th>
+                  <th>Data Capacity &amp; Usage</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="devicesTableBody">
+                <tr>
+                  <td colspan="7" class="mono" style="text-align: center; color: var(--muted);">Loading registered devices...</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
@@ -446,8 +506,9 @@
       <section class="panel" aria-label="Active DNS Category Rules">
         <div class="panel-header">
           <span class="panel-title">3. Active DNS Category Rules</span>
+          <span class="mono" style="font-size: 11px; color: var(--muted);">Rule #001 locked; other categories sync live to Supabase &amp; NextDNS</span>
         </div>
-        <div class="panel-body" style="overflow-x: auto;">
+        <div class="panel-body table-scroll">
           <table class="data-table">
             <thead>
               <tr>
@@ -473,7 +534,7 @@
             <strong class="mono" id="auditSummaryTitle">AUDIT COMPLETE</strong>
             <div id="auditSummaryText" style="margin-top: 2px;"></div>
           </div>
-          <div style="overflow-x: auto;">
+          <div class="table-scroll">
             <table class="data-table">
               <thead>
                 <tr>
@@ -505,6 +566,8 @@
     <span>BACKEND: SUPABASE + NETLIFY FUNCTIONS + NEXTDNS + GATEWAY QOS</span>
   </footer>
 
+  <div id="adminToast" class="toast-bar" role="status" aria-live="polite"></div>
+
   <script>
     // =========================================================================
     // 1. CONFIGURATION, CONSTANTS & STATE
@@ -527,6 +590,18 @@
       "scholar.google.com",
       "stackoverflow.com"
     ];
+    const SAFETY_PROTECTED_DOMAINS = [
+      "studyshield-id.netlify.app",
+      "szcrgwpuxbbsaejtucvi.supabase.co",
+      "cdn.jsdelivr.net",
+      "dns.nextdns.io",
+      "api.nextdns.io",
+      "president.ac.id",
+      "puis.president.ac.id",
+      "github.com",
+      "scholar.google.com",
+      "stackoverflow.com"
+    ];
     const FQDN_REGEX = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))*\.[a-z]{2,24}$/;
     const PROTOCOL_TYPO_REGEX = /^https?\.(?=[a-z0-9-]+\.[a-z]{2,24}$|[a-z0-9-]+\.[a-z0-9-]+\.[a-z]{2,24}$)/;
 
@@ -535,14 +610,25 @@
     let pollTimer = null;
     let countdownTimer = null;
     let noticeAutoHideTimer = null;
+    let resetConfirmTimer = null;
+    let adminToastTimer = null;
     let ticketsFetchInFlight = false;
     let devicesFetchInFlight = false;
+    let devicesRefetchQueued = false;
 
     let currentTickets = [];
     let currentDevices = [];
     let lastDevicesSnapshot = "";
     let lastTicketsSnapshot = "";
     let lastRulesSnapshot = "";
+
+    let ticketStatusFilter = "all";
+    let deviceFilter = "all";
+    let deviceSearchQuery = "";
+    let pendingDeleteDeviceId = null;
+    let hasInitialBaseline = false;
+    let knownTicketIds = new Set();
+    let knownDeviceIds = new Set();
 
     let quotaChart = null;
     let bandwidthChart = null;
@@ -566,7 +652,7 @@
     let approvedDomainsSet = new Set(BASE_ACADEMIC_DOMAINS);
 
     // =========================================================================
-    // 2. SHARED HELPERS (ESCAPING, WIB TIME, DOMAIN VALIDATION, NOTICES)
+    // 2. THEME, LIVE STUDY WINDOW & SHARED HELPERS
     // =========================================================================
     function escapeHtml(str) {
       return String(str ?? "")
@@ -575,6 +661,78 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function updateAdminThemeButtonLabel() {
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const btn = document.getElementById("adminThemeToggleBtn");
+      if (btn) btn.textContent = isDark ? "Theme: Dark" : "Theme: Light";
+    }
+
+    function toggleAdminTheme() {
+      const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      const next = current === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("studyshield_theme", next); } catch {}
+      updateAdminThemeButtonLabel();
+      showAdminToast(next === "dark" ? "Dark theme active" : "Light theme active");
+      if (adminUnlocked) {
+        destroyAnalyticsCharts();
+        if (!analyticsCollapsed) updateVisualAnalytics(true);
+      }
+    }
+
+    function showAdminToast(message) {
+      const el = document.getElementById("adminToast");
+      if (!el) return;
+      el.textContent = message;
+      el.classList.add("open");
+      if (adminToastTimer) clearTimeout(adminToastTimer);
+      adminToastTimer = setTimeout(() => el.classList.remove("open"), 2800);
+    }
+
+    function getWibClockParts() {
+      const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Jakarta",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: false
+      }).formatToParts(new Date());
+      const num = (type) => parseInt(parts.find((p) => p.type === type)?.value || "0", 10);
+      return { h: num("hour"), m: num("minute"), s: num("second") };
+    }
+
+    function updateAdminStudyWindowBadge() {
+      const badge = document.getElementById("adminStudyHoursBadge");
+      if (!badge) return;
+      const { h, m, s } = getWibClockParts();
+      const nowSec = h * 3600 + m * 60 + s;
+      const startSec = 19 * 3600;
+      const endSec = 23 * 3600;
+      if (nowSec >= startSec && nowSec < endSec) {
+        const remMins = Math.ceil((endSec - nowSec) / 60);
+        const hrs = Math.floor(remMins / 60);
+        const mins = remMins % 60;
+        badge.className = "sys-badge ok";
+        badge.textContent = `STUDY HOURS ACTIVE (${hrs}h ${mins}m LEFT)`;
+      } else {
+        badge.className = "sys-badge warn";
+        badge.textContent = "OPEN HOURS (STUDY 19:00 WIB)";
+      }
+    }
+
+    function updateAdminTabTitle() {
+      if (!adminUnlocked) {
+        document.title = "StudyShield NAC - Network Operations Admin Console";
+        return;
+      }
+      const pendingTickets = currentTickets.filter((t) => t.status === "pending").length;
+      const pendingDevices = currentDevices.filter((d) => d.status === "pending").length;
+      const total = pendingTickets + pendingDevices;
+      document.title = total > 0
+        ? `(${total}) StudyShield NAC Admin`
+        : "StudyShield NAC - Network Operations Admin Console";
     }
 
     function formatWibTimeOnly() {
@@ -609,6 +767,19 @@
       if (!cleaned || !cleaned.includes(".")) return false;
       if (PROTOCOL_TYPO_REGEX.test(cleaned)) return false;
       return FQDN_REGEX.test(cleaned);
+    }
+
+    function isPhishingLockedDomain(cleaned) {
+      if (!cleaned) return false;
+      const phishingRule = localRules.find((r) => r.rule_key === "phishing");
+      if (phishingRule && sanitizeDomainList(phishingRule.domains).includes(cleaned)) return true;
+      return cleaned === "amtso.org" || cleaned.endsWith(".amtso.org");
+    }
+
+    function isSafetyProtectedDomain(cleanedDomain) {
+      return SAFETY_PROTECTED_DOMAINS.some(
+        (safe) => cleanedDomain === safe || cleanedDomain.endsWith("." + safe)
+      );
     }
 
     function sanitizeDomainList(domains) {
@@ -725,10 +896,35 @@
 
     async function signOutAdmin() {
       adminUnlocked = false;
+      hasInitialBaseline = false;
+      knownTicketIds.clear();
+      knownDeviceIds.clear();
+      processingIds.clear();
+      deletingIds.clear();
+      Object.keys(selectedDurations).forEach((k) => delete selectedDurations[k]);
+      currentTickets = [];
+      currentDevices = [];
+      lastTicketsSnapshot = "";
+      lastDevicesSnapshot = "";
+      lastRulesSnapshot = "";
+      pendingDeleteDeviceId = null;
+      ticketStatusFilter = "all";
+      deviceFilter = "all";
+      deviceSearchQuery = "";
+      const searchEl = document.getElementById("deviceSearchInput");
+      if (searchEl) searchEl.value = "";
+      document.querySelectorAll("[data-tfilter]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tfilter") === "all");
+      });
+      document.querySelectorAll("[data-dfilter]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-dfilter") === "all");
+      });
+      cancelResetQueue();
       if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
       if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
       hideAdminNotice();
       destroyAnalyticsCharts();
+      updateAdminTabTitle();
       if (supabaseClient) await supabaseClient.auth.signOut().catch(() => {});
       document.getElementById("adminWorkspace").classList.add("hidden");
       document.getElementById("signOutBtn").classList.add("hidden");
@@ -784,7 +980,9 @@
       const btn = document.getElementById("toggleAnalyticsBtn");
       body.classList.toggle("hidden", analyticsCollapsed);
       btn.textContent = analyticsCollapsed ? "Show Charts" : "Hide Charts";
-      if (!analyticsCollapsed) {
+      if (analyticsCollapsed) {
+        destroyAnalyticsCharts();
+      } else {
         updateVisualAnalytics(true);
       }
     }
@@ -862,6 +1060,12 @@
         return;
       }
 
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const tickColor = isDark ? "#cbd5e1" : "#4b5563";
+      const gridColor = isDark ? "rgba(203, 213, 225, 0.14)" : "rgba(17, 24, 39, 0.08)";
+      const usedColor = isDark ? "#60a5fa" : "#0f294a";
+      const remColor = isDark ? "#334155" : "#e5e7eb";
+
       const deviceRows = currentDevices.map((d) => {
         const used = Number(Number(d.used_mb || 0).toFixed(1));
         const quota = Number(d.quota_mb || 3072);
@@ -894,6 +1098,7 @@
       }
 
       const analyticsSnap = JSON.stringify({
+        theme: isDark ? "dark" : "light",
         devices: deviceRows,
         categories: [...catStats.entries()].sort((a, b) => a[0].localeCompare(b[0]))
       });
@@ -911,8 +1116,8 @@
       const quotaData = {
         labels: devLabels,
         datasets: [
-          { label: "Used (MB)", data: usedSeries, backgroundColor: "#0f294a" },
-          { label: "Remaining Quota (MB)", data: remSeries, backgroundColor: "#e5e7eb" }
+          { label: "Used (MB)", data: usedSeries, backgroundColor: usedColor },
+          { label: "Remaining Quota (MB)", data: remSeries, backgroundColor: remColor }
         ]
       };
       if (quotaChart) {
@@ -928,11 +1133,11 @@
             maintainAspectRatio: false,
             layout: { padding: { left: 8, right: 8, top: 4, bottom: 2 } },
             scales: {
-              x: { stacked: true, ticks: { font: { size: 10 }, maxRotation: 30, minRotation: 0 } },
-              y: { stacked: true, beginAtZero: true, title: { display: true, text: "MB", font: { size: 10 } } }
+              x: { stacked: true, ticks: { color: tickColor, font: { size: 10 }, maxRotation: 30, minRotation: 0 }, grid: { color: gridColor } },
+              y: { stacked: true, beginAtZero: true, ticks: { color: tickColor }, grid: { color: gridColor }, title: { display: true, text: "MB", color: tickColor, font: { size: 10 } } }
             },
             plugins: {
-              legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10.5 } } },
+              legend: { position: "bottom", labels: { color: tickColor, boxWidth: 10, font: { size: 10.5 } } },
               tooltip: {
                 callbacks: {
                   title: (items) => {
@@ -956,7 +1161,7 @@
       const speedSeries = hasDevices ? deviceRows.map((d) => d.effMbps) : [0];
       const speedColors = hasDevices
         ? deviceRows.map((d) => (d.effMbps <= 0 ? "#b91c1c" : d.effMbps <= 0.5 ? "#b45309" : "#15803d"))
-        : ["#e5e7eb"];
+        : [remColor];
       const bwData = {
         labels: devLabels,
         datasets: [
@@ -981,8 +1186,8 @@
             maintainAspectRatio: false,
             layout: { padding: { left: 8, right: 10, top: 4, bottom: 2 } },
             scales: {
-              x: { beginAtZero: true, suggestedMax: 25, title: { display: true, text: "Mbps", font: { size: 10 } } },
-              y: { ticks: { font: { size: 10 } } }
+              x: { beginAtZero: true, suggestedMax: 25, ticks: { color: tickColor }, grid: { color: gridColor }, title: { display: true, text: "Mbps", color: tickColor, font: { size: 10 } } },
+              y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor } }
             },
             plugins: {
               legend: { display: false },
@@ -1008,15 +1213,17 @@
 
       const catEntries = [...catStats.entries()].sort((a, b) => (b[1].domains + b[1].tickets) - (a[1].domains + a[1].tickets));
       const hasCats = catEntries.length > 0;
-      const palette = ["#0f294a", "#b91c1c", "#b45309", "#15803d", "#2563eb", "#6b7280"];
+      const palette = isDark
+        ? ["#3b82f6", "#ef4444", "#f59e0b", "#22c55e", "#60a5fa", "#94a3b8"]
+        : ["#2563eb", "#b91c1c", "#b45309", "#15803d", "#0f294a", "#64748b"];
       const catLabels = hasCats ? catEntries.map(([name]) => name) : ["No Active Blocks or Tickets"];
       const catCounts = hasCats ? catEntries.map(([, v]) => v.domains + v.tickets) : [1];
-      const catColors = hasCats ? catEntries.map((_, idx) => palette[idx % palette.length]) : ["#e5e7eb"];
+      const catColors = hasCats ? catEntries.map((_, idx) => palette[idx % palette.length]) : [remColor];
       analyticsCategoryDetails = hasCats ? catEntries.map(([, v]) => v) : [];
 
       const catData = {
         labels: catLabels,
-        datasets: [{ data: catCounts, backgroundColor: catColors, borderWidth: 1 }]
+        datasets: [{ data: catCounts, backgroundColor: catColors, borderWidth: 1, borderColor: isDark ? "#161d29" : "#ffffff" }]
       };
       if (categoryChart) {
         categoryChart.data = catData;
@@ -1031,7 +1238,7 @@
             maintainAspectRatio: false,
             layout: { padding: { left: 6, right: 6, top: 4, bottom: 2 } },
             plugins: {
-              legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10.5 } } },
+              legend: { position: "bottom", labels: { color: tickColor, boxWidth: 10, font: { size: 10.5 } } },
               tooltip: {
                 callbacks: {
                   label: (ctx) => {
@@ -1051,13 +1258,32 @@
     // 5. DATA ORCHESTRATION & NEXTDNS POLICY BRIDGE
     // =========================================================================
     async function loadAllData() {
-      await Promise.all([loadTickets(), loadDevices()]);
+      const [ticketsOk, devicesOk] = await Promise.all([loadTickets(), loadDevices()]);
+      if (ticketsOk && devicesOk) {
+        if (!hasInitialBaseline) {
+          knownTicketIds = new Set(currentTickets.map((t) => String(t.id)));
+          knownDeviceIds = new Set(currentDevices.map((d) => String(d.id)));
+          hasInitialBaseline = true;
+        } else {
+          const newPendingTickets = currentTickets.filter((t) => t.status === "pending" && !knownTicketIds.has(String(t.id)));
+          const newPendingDevices = currentDevices.filter((d) => d.status === "pending" && !knownDeviceIds.has(String(d.id)));
+          knownTicketIds = new Set(currentTickets.map((t) => String(t.id)));
+          knownDeviceIds = new Set(currentDevices.map((d) => String(d.id)));
+          if (newPendingTickets.length) {
+            showAdminToast(`New unblock request: ${cleanDomain(newPendingTickets[0].domain) || newPendingTickets[0].domain}`);
+          } else if (newPendingDevices.length) {
+            showAdminToast(`New device registration: ${newPendingDevices[0].device_name || newPendingDevices[0].mac_address}`);
+          }
+        }
+      }
       renderRulesTable();
+      updateAdminTabTitle();
       updateVisualAnalytics();
     }
 
     async function refreshAllData() {
-      await Promise.all([loadAllData(), syncRulesFromSupabase()]);
+      await loadAllData();
+      await syncRulesFromSupabase();
     }
 
     async function syncRulesFromSupabase() {
@@ -1149,8 +1375,43 @@
     }
 
     // =========================================================================
-    // 6. PANEL 1: CONTENT MODERATION QUEUE & TIMED PERMISSIONS
+    // 6. PANEL 1: CONTENT MODERATION QUEUE, FILTERS & BATCH APPROVE
     // =========================================================================
+    function setTicketFilter(filterKey) {
+      ticketStatusFilter = filterKey;
+      document.querySelectorAll("[data-tfilter]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-tfilter") === filterKey);
+      });
+      renderTicketsTable(true);
+    }
+
+    function armResetQueue() {
+      const area = document.getElementById("resetQueueArea");
+      if (!area) return;
+      area.innerHTML = `
+        <button type="button" class="btn btn-reject" onclick="confirmResetQueue()">Confirm Reset All</button>
+        <button type="button" class="btn btn-outline" onclick="cancelResetQueue()">Cancel</button>
+      `;
+      if (resetConfirmTimer) clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = setTimeout(cancelResetQueue, 6000);
+    }
+
+    function cancelResetQueue() {
+      if (resetConfirmTimer) {
+        clearTimeout(resetConfirmTimer);
+        resetConfirmTimer = null;
+      }
+      const area = document.getElementById("resetQueueArea");
+      if (area) {
+        area.innerHTML = `<button type="button" id="resetQueueBtn" class="btn btn-reject" onclick="armResetQueue()">Reset Queue</button>`;
+      }
+    }
+
+    async function confirmResetQueue() {
+      cancelResetQueue();
+      await purgeAllTickets();
+    }
+
     async function expireAndDeleteTicket(ticket, { revokeAllForDomain = false } = {}) {
       if (!ticket || processingIds.has(ticket.id) || deletingIds.has(ticket.id)) return;
 
@@ -1169,7 +1430,6 @@
       const statusEl = document.getElementById("apiSyncStatus");
       const hadApproved = matchingTickets.some((x) => x.status === "approved");
 
-      // Optimistically remove immediately so UI & local state update with zero NextDNS lag
       idsToDelete.forEach((tid) => { delete selectedDurations[tid]; });
       currentTickets = currentTickets.filter((x) => !idsToDelete.includes(x.id));
       const now = Date.now();
@@ -1183,6 +1443,7 @@
       lastTicketsSnapshot = "";
       renderTicketsTable(true);
       renderRulesTable();
+      updateAdminTabTitle();
       updateVisualAnalytics();
 
       try {
@@ -1204,6 +1465,7 @@
           showAdminNotice(`Local gateway re-blocked ${cleaned}, but NextDNS returned: ${errMsg}`, "warn");
         } else {
           statusEl.textContent = `Entry ${ticket.ticket_code} revoked & removed`;
+          showAdminToast(`Revoked & removed ${ticket.ticket_code}`);
         }
       } finally {
         idsToDelete.forEach((tid) => {
@@ -1214,39 +1476,131 @@
     }
 
     async function purgeAllTickets() {
-      if (!confirm("Clear all tickets in the queue and re-block any active exceptions?")) return;
+      const idsToPurge = currentTickets.map((t) => t.id);
       const approvedDomains = sanitizeDomainList(
         currentTickets.filter((t) => t.status === "approved").map((t) => t.domain)
       );
 
+      idsToPurge.forEach((tid) => {
+        processingIds.add(tid);
+        deletingIds.add(tid);
+      });
+
       const statusEl = document.getElementById("apiSyncStatus");
       statusEl.textContent = "Clearing exception queue...";
 
-      const dbPromise = supabaseClient
-        ? supabaseClient.from("unblock_requests").delete().neq("ticket_code", "")
-        : Promise.resolve({ error: null });
-      const ndPromise = approvedDomains.length
-        ? callNextDnsBridge("block", approvedDomains)
-        : Promise.resolve({ ok: true });
+      try {
+        const dbPromise = supabaseClient
+          ? supabaseClient.from("unblock_requests").delete().neq("ticket_code", "")
+          : Promise.resolve({ error: null });
+        const ndPromise = approvedDomains.length
+          ? callNextDnsBridge("block", approvedDomains)
+          : Promise.resolve({ ok: true });
 
-      const [dbRes, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
-      if (dbRes && dbRes.error) {
-        showAdminNotice(`Queue reset failed: ${dbRes.error.message}`, "error");
-        return;
-      }
-      if (approvedDomains.length && (!bridgeRes || !bridgeRes.ok)) {
-        showAdminNotice(`Queue cleared in Supabase, but NextDNS re-block reported: ${bridgeRes?.error || "Unknown error"}`, "warn");
-      } else {
-        showAdminNotice("Exception queue cleared and active exceptions re-blocked.", "success", 4000);
-      }
+        const [dbRes, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+        if (dbRes && dbRes.error) {
+          showAdminNotice(`Queue reset failed: ${dbRes.error.message}`, "error");
+          return;
+        }
+        if (approvedDomains.length && (!bridgeRes || !bridgeRes.ok)) {
+          showAdminNotice(`Queue cleared in Supabase, but NextDNS re-block reported: ${bridgeRes?.error || "Unknown error"}`, "warn");
+        } else {
+          showAdminToast("Exception queue cleared");
+        }
 
-      currentTickets = [];
-      rebuildApprovedDomains();
+        Object.keys(selectedDurations).forEach((k) => delete selectedDurations[k]);
+        currentTickets = [];
+        rebuildApprovedDomains();
+        lastTicketsSnapshot = "";
+        statusEl.textContent = "Queue reset complete";
+        renderTicketsTable(true);
+        renderRulesTable();
+        updateAdminTabTitle();
+        updateVisualAnalytics();
+      } finally {
+        idsToPurge.forEach((tid) => {
+          processingIds.delete(tid);
+          deletingIds.delete(tid);
+        });
+      }
+    }
+
+    async function approveAllPendingTickets() {
+      const candidates = currentTickets.filter((t) => t.status === "pending" && !processingIds.has(t.id) && !deletingIds.has(t.id));
+      if (!candidates.length) return;
+
+      const lockedSkipped = candidates.filter((t) => isPhishingLockedDomain(cleanDomain(t.domain)));
+      const pending = candidates.filter((t) => !isPhishingLockedDomain(cleanDomain(t.domain)));
+      if (lockedSkipped.length) {
+        showAdminNotice(`Skipped ${lockedSkipped.length} phishing-locked request(s) under Rule #001.`, "warn");
+      }
+      if (!pending.length) return;
+
+      const batchBtn = document.getElementById("approveAllPendingBtn");
+      const statusEl = document.getElementById("apiSyncStatus");
+      if (batchBtn) batchBtn.disabled = true;
+
+      pending.forEach((t) => processingIds.add(t.id));
       lastTicketsSnapshot = "";
-      statusEl.textContent = "Queue reset complete";
       renderTicketsTable(true);
-      renderRulesTable();
-      updateVisualAnalytics();
+      statusEl.textContent = `Approving ${pending.length} pending requests...`;
+
+      const nowIso = new Date().toISOString();
+
+      try {
+        const dbUpdates = pending.map(async (t) => {
+          const durSelect = document.getElementById(`dur-${t.id}`);
+          const parsedDur = durSelect ? parseFloat(durSelect.value) : parseFloat(selectedDurations[t.id] || DEFAULT_TICKET_DURATION);
+          const validDuration = Number.isFinite(parsedDur) && parsedDur > 0 ? parsedDur : 1;
+          const expiresAtIso = new Date(Date.now() + validDuration * 60 * 1000).toISOString();
+          const cleaned = cleanDomain(t.domain);
+
+          if (supabaseClient) {
+            const { error } = await supabaseClient
+              .from("unblock_requests")
+              .update({
+                status: "approved",
+                duration_minutes: Math.ceil(validDuration),
+                expires_at: expiresAtIso,
+                reviewed_by: "Admin-01",
+                updated_at: nowIso
+              })
+              .eq("id", t.id);
+            if (error) return { ok: false, id: t.id, error: error.message };
+          }
+          t.status = "approved";
+          t.expires_at = expiresAtIso;
+          t.duration_minutes = Math.ceil(validDuration);
+          return { ok: true, id: t.id, domain: isValidPolicyDomain(cleaned) ? cleaned : null };
+        });
+
+        const dbResults = await Promise.all(dbUpdates);
+        const succeededDomains = [...new Set(dbResults.filter((r) => r.ok && r.domain).map((r) => r.domain))];
+        const bridgeRes = succeededDomains.length
+          ? await callNextDnsBridge("allow", succeededDomains)
+          : { ok: true };
+
+        const failed = dbResults.filter((r) => !r.ok);
+        if (failed.length) {
+          showAdminNotice(`Batch approval partial error: ${failed.map((f) => f.error).join("; ")}`, "warn");
+        } else if (succeededDomains.length && (!bridgeRes || !bridgeRes.ok)) {
+          showAdminNotice(`Batch approved in Supabase, but NextDNS returned: ${bridgeRes?.error || "Unknown error"}`, "warn");
+        } else {
+          showAdminToast(`Approved ${pending.length} requests & synced NextDNS`);
+        }
+
+        rebuildApprovedDomains();
+        lastTicketsSnapshot = "";
+        statusEl.textContent = `Batch approved ${succeededDomains.length} domain(s)`;
+        renderRulesTable();
+        updateAdminTabTitle();
+        updateVisualAnalytics();
+      } finally {
+        pending.forEach((t) => processingIds.delete(t.id));
+        if (batchBtn) batchBtn.disabled = false;
+        lastTicketsSnapshot = "";
+        renderTicketsTable(true);
+      }
     }
 
     function tickTimedPermissions() {
@@ -1275,7 +1629,7 @@
     }
 
     async function loadTickets() {
-      if (ticketsFetchInFlight) return;
+      if (ticketsFetchInFlight) return false;
       ticketsFetchInFlight = true;
       try {
         let rows = [];
@@ -1287,15 +1641,15 @@
           if (error) {
             document.getElementById("ticketsTableBody").innerHTML =
               `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--red);">Failed to load tickets: ${escapeHtml(error.message)}</td></tr>`;
-            return;
+            return false;
           }
           if (Array.isArray(data)) rows = data;
         }
 
         const now = Date.now();
         const activeRows = [];
+        const expiredRows = [];
         for (const r of rows) {
-          // Never resurrect rows currently being deleted or updated locally
           if (deletingIds.has(r.id)) continue;
           if (processingIds.has(r.id)) {
             const localCopy = currentTickets.find((x) => x.id === r.id);
@@ -1303,7 +1657,7 @@
             continue;
           }
           if (r.expires_at && new Date(r.expires_at).getTime() <= now) {
-            expireAndDeleteTicket(r);
+            expiredRows.push(r);
           } else {
             activeRows.push(r);
           }
@@ -1312,6 +1666,10 @@
         currentTickets = activeRows;
         rebuildApprovedDomains(now);
         renderTicketsTable();
+        for (const r of expiredRows) {
+          expireAndDeleteTicket(r);
+        }
+        return true;
       } finally {
         ticketsFetchInFlight = false;
       }
@@ -1324,6 +1682,10 @@
     function renderTicketsTable(force = false) {
       const pendingCount = currentTickets.filter((t) => t.status === "pending").length;
       document.getElementById("pendingCountBadge").textContent = `${pendingCount} PENDING`;
+      const approveAllBtn = document.getElementById("approveAllPendingBtn");
+      if (approveAllBtn) {
+        approveAllBtn.classList.toggle("hidden", pendingCount < 2);
+      }
 
       const tbody = document.getElementById("ticketsTableBody");
       const activeEl = document.activeElement;
@@ -1331,21 +1693,30 @@
         return;
       }
 
-      const snap = JSON.stringify(
-        currentTickets.map((t) => [t.id, t.ticket_code, t.status, t.expires_at, t.domain, processingIds.has(t.id)])
-      );
+      const filteredTickets = currentTickets.filter((t) => {
+        if (ticketStatusFilter === "all") return true;
+        return t.status === ticketStatusFilter;
+      });
+
+      const snap = JSON.stringify({
+        filter: ticketStatusFilter,
+        rows: filteredTickets.map((t) => [t.id, t.ticket_code, t.status, t.expires_at, t.domain, processingIds.has(t.id)])
+      });
       if (!force && snap === lastTicketsSnapshot) {
         return;
       }
       lastTicketsSnapshot = snap;
 
-      if (!currentTickets.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">No active or pending student exception tickets.</td></tr>`;
+      if (!filteredTickets.length) {
+        const emptyMsg = currentTickets.length
+          ? "No tickets match the selected filter."
+          : "No active or pending student exception tickets.";
+        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">${emptyMsg}</td></tr>`;
         return;
       }
 
       const now = Date.now();
-      tbody.innerHTML = currentTickets
+      tbody.innerHTML = filteredTickets
         .map((t) => {
           const safeId = escapeHtml(t.id);
           const busy = processingIds.has(t.id);
@@ -1401,6 +1772,11 @@
 
     async function handleTicketDecision(ticket, decision) {
       const id = ticket.id;
+      const cleaned = cleanDomain(ticket.domain);
+      if (decision === "approved" && isPhishingLockedDomain(cleaned)) {
+        showAdminNotice(`Rule #001 permanently locks ${cleaned}. Timed approval is not allowed.`, "error");
+        return;
+      }
       if (processingIds.has(id) || deletingIds.has(id)) return;
       processingIds.add(id);
 
@@ -1408,20 +1784,16 @@
       const durationMinutes = durSelect ? parseFloat(durSelect.value) : parseFloat(DEFAULT_TICKET_DURATION);
       const validDuration = Number.isFinite(durationMinutes) && durationMinutes > 0 ? durationMinutes : 1;
       const ttlMs = decision === "approved" ? validDuration * 60 * 1000 : 15 * 1000;
-      const cleaned = cleanDomain(ticket.domain);
       const statusEl = document.getElementById("apiSyncStatus");
 
       lastTicketsSnapshot = "";
       renderTicketsTable(true);
 
       try {
-        if (decision === "approved") {
-          statusEl.textContent = `Granting ${cleaned} immediately...`;
-        } else {
-          statusEl.textContent = `Rejecting ${ticket.ticket_code}...`;
-        }
+        statusEl.textContent = decision === "approved"
+          ? `Granting ${cleaned} immediately...`
+          : `Rejecting ${ticket.ticket_code}...`;
 
-        // Compute expires_at right when issuing the DB write so the student gets the full duration
         const nowIso = new Date().toISOString();
         const expiresAtIso = new Date(Date.now() + ttlMs).toISOString();
 
@@ -1443,7 +1815,6 @@
             ? callNextDnsBridge("allow", [cleaned])
             : Promise.resolve({ ok: true });
 
-        // Apply UI update as soon as Supabase write succeeds (don't block timer display on NextDNS)
         const dbRes = await dbPromise;
         if (dbRes && dbRes.error) {
           statusEl.textContent = `DB update failed: ${dbRes.error.message}`;
@@ -1461,12 +1832,14 @@
         lastTicketsSnapshot = "";
         renderTicketsTable(true);
         renderRulesTable();
+        updateAdminTabTitle();
         updateVisualAnalytics();
 
         const bridgeRes = await ndPromise;
         if (decision === "approved") {
           if (bridgeRes && bridgeRes.ok) {
             statusEl.textContent = `Access active & NextDNS synced for ${cleaned}`;
+            showAdminToast(`Approved ${cleaned} (${validDuration}m)`);
           } else {
             const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
             statusEl.textContent = `Gateway granted ${cleaned} (NextDNS warning: ${errMsg})`;
@@ -1474,6 +1847,7 @@
           }
         } else {
           statusEl.textContent = `Ticket ${ticket.ticket_code} rejected (auto-clears in 15s)`;
+          showAdminToast(`Rejected ${ticket.ticket_code}`);
         }
       } finally {
         processingIds.delete(id);
@@ -1483,11 +1857,41 @@
     }
 
     // =========================================================================
-    // 7. PANEL 2: REGISTERED DEVICES (MAC NAC) & TRAFFIC ENGINEERING (QOS)
+    // 7. PANEL 2: REGISTERED DEVICES (MAC NAC), SEARCH, FILTERS & QOS
     // =========================================================================
-    async function loadDevices() {
-      if (!supabaseClient || devicesFetchInFlight) return;
+    function setDeviceFilter(filterKey) {
+      deviceFilter = filterKey;
+      pendingDeleteDeviceId = null;
+      document.querySelectorAll("[data-dfilter]").forEach((btn) => {
+        btn.classList.toggle("active", btn.getAttribute("data-dfilter") === filterKey);
+      });
+      renderDevicesTable(true);
+    }
+
+    function handleDeviceSearch(val) {
+      deviceSearchQuery = String(val || "").trim().toLowerCase();
+      pendingDeleteDeviceId = null;
+      renderDevicesTable(true);
+    }
+
+    function requestDeleteDevice(id) {
+      pendingDeleteDeviceId = String(id);
+      renderDevicesTable(true);
+    }
+
+    function cancelDeleteDevice() {
+      pendingDeleteDeviceId = null;
+      renderDevicesTable(true);
+    }
+
+    async function loadDevices(forceRender = false, forceFetch = false) {
+      if (!supabaseClient) return false;
+      if (devicesFetchInFlight) {
+        if (forceFetch) devicesRefetchQueued = true;
+        return false;
+      }
       devicesFetchInFlight = true;
+      let ok = false;
       try {
         const { data, error } = await supabaseClient
           .from("registered_devices")
@@ -1497,15 +1901,21 @@
         if (error) {
           document.getElementById("devicesTableBody").innerHTML =
             `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--red);">Failed to load devices: ${escapeHtml(error.message)}</td></tr>`;
-          return;
+          return false;
         }
 
         if (Array.isArray(data)) {
           currentDevices = data;
-          renderDevicesTable();
+          renderDevicesTable(forceRender);
+          ok = true;
         }
+        return ok;
       } finally {
         devicesFetchInFlight = false;
+        if (devicesRefetchQueued) {
+          devicesRefetchQueued = false;
+          await loadDevices(true, false);
+        }
       }
     }
 
@@ -1547,8 +1957,26 @@
         return;
       }
 
-      const snap = JSON.stringify(
-        currentDevices.map((d) => [
+      const filteredDevices = currentDevices.filter((d) => {
+        const used = Number(d.used_mb || 0);
+        const quota = Number(d.quota_mb || 3072);
+        const overQuota = Boolean(d.is_throttled) || used >= quota;
+        if (deviceFilter === "online" && !isDeviceOnline(d)) return false;
+        if (deviceFilter === "pending" && d.status !== "pending") return false;
+        if (deviceFilter === "throttled" && !overQuota) return false;
+        if (deviceFilter === "tether" && !d.tether_suspected) return false;
+        if (deviceSearchQuery) {
+          const hay = `${d.student_id || ""} ${d.device_name || ""} ${d.mac_address || ""} ${d.last_ip || ""}`.toLowerCase();
+          if (!hay.includes(deviceSearchQuery)) return false;
+        }
+        return true;
+      });
+
+      const snap = JSON.stringify({
+        filter: deviceFilter,
+        query: deviceSearchQuery,
+        delId: pendingDeleteDeviceId,
+        rows: filteredDevices.map((d) => [
           d.id,
           d.status,
           d.last_ip,
@@ -1560,14 +1988,17 @@
           d.tether_suspected,
           d.tether_policy
         ])
-      );
+      });
       if (!force && snap === lastDevicesSnapshot) {
         return;
       }
       lastDevicesSnapshot = snap;
 
-      if (!currentDevices.length) {
-        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">No registered student devices yet.</td></tr>`;
+      if (!filteredDevices.length) {
+        const msg = currentDevices.length
+          ? "No registered devices match your search or filter."
+          : "No registered student devices yet.";
+        tbody.innerHTML = `<tr><td colspan="7" class="mono" style="text-align:center; color:var(--muted);">${msg}</td></tr>`;
         return;
       }
 
@@ -1585,26 +2016,50 @@
         { val: 3072, label: "3 GB (3072 MB)" }
       ];
 
-      tbody.innerHTML = currentDevices
+      tbody.innerHTML = filteredDevices
         .map((d) => {
           const safeId = escapeHtml(d.id);
           const used = Number(d.used_mb || 0);
           const quota = Number(d.quota_mb || 3072);
           const pct = quota > 0 ? Math.min(100, Math.round((used / quota) * 100)) : 0;
           const overQuota = Boolean(d.is_throttled) || used >= quota;
+          const tetherBlocked = d.status === "approved" && Boolean(d.tether_suspected) && d.tether_policy === "block";
+          const effMbps = getEffectiveDeviceMbps(d);
           const online = isDeviceOnline(d);
-          const liveSpeedLabel = overQuota ? "0.5 Mbps THROTTLED" : `${Number(d.speed_limit_mbps || 5)} Mbps`;
+
+          let liveSpeedLabel = `${Number(d.speed_limit_mbps || 5)} Mbps`;
+          if (d.status === "blocked") liveSpeedLabel = "0 Mbps (Blocked)";
+          else if (d.status === "pending") liveSpeedLabel = "0 Mbps (Pending)";
+          else if (tetherBlocked) liveSpeedLabel = "0 Mbps (Tether Blocked)";
+          else if (overQuota) liveSpeedLabel = "0.5 Mbps THROTTLED";
 
           let statusBadge = `<span class="tag tag-pending">PENDING</span>`;
-          if (d.status === "approved" && overQuota) statusBadge = `<span class="tag tag-blocked">THROTTLED (0.5M)</span>`;
+          if (d.status === "blocked") statusBadge = `<span class="tag tag-blocked">BLOCKED</span>`;
+          else if (tetherBlocked) statusBadge = `<span class="tag tag-blocked">TETHER BLOCKED</span>`;
+          else if (d.status === "approved" && overQuota) statusBadge = `<span class="tag tag-blocked">THROTTLED (0.5M)</span>`;
           else if (d.status === "approved") statusBadge = `<span class="tag tag-allowed">APPROVED</span>`;
-          else if (d.status === "blocked") statusBadge = `<span class="tag tag-blocked">BLOCKED</span>`;
           if (d.tether_suspected) {
             statusBadge += `<br/><span class="tag tag-pending" style="margin-top:3px;" title="Packets from this IP show a decremented TTL, indicating a tethered device behind it">TETHER SUSPECTED</span>`;
           }
 
           const speedOpts = buildNumericOptions(speedPresets, Number(d.speed_limit_mbps || 5), "Mbps");
           const quotaOpts = buildNumericOptions(quotaPresets, quota, "MB");
+          const confirmingDel = pendingDeleteDeviceId === String(d.id);
+
+          const actionControls = confirmingDel
+            ? `<div class="inline-confirm">
+                 <button type="button" class="btn btn-reject" onclick="confirmDeleteDevice('${safeId}')">Confirm</button>
+                 <button type="button" class="btn btn-outline" onclick="cancelDeleteDevice()">Cancel</button>
+               </div>`
+            : `<div class="action-group">
+                 ${
+                   d.status !== "approved"
+                     ? `<button type="button" class="btn btn-approve" onclick="setDeviceStatus('${safeId}', 'approved')">Approve</button>`
+                     : `<button type="button" class="btn btn-reject" onclick="setDeviceStatus('${safeId}', 'blocked')">Block</button>`
+                 }
+                 <button type="button" class="btn btn-outline" onclick="resetDeviceQuota('${safeId}')" title="Reset data counter to 0 MB">Reset MB</button>
+                 <button type="button" class="btn btn-outline btn-icon" aria-label="Delete ${escapeHtml(d.device_name)}" title="Delete registered device" onclick="requestDeleteDevice('${safeId}')">&times;</button>
+               </div>`;
 
           return `
             <tr>
@@ -1619,7 +2074,7 @@
               <td>${statusBadge}</td>
               <td>
                 <select class="duration-select" aria-label="Speed cap for ${escapeHtml(d.device_name)}" onchange="updateDeviceQos('${safeId}', 'speed', this.value)">${speedOpts}</select>
-                <div class="mono" style="font-size:10.5px; color:${overQuota ? "var(--red)" : "var(--muted)"}; margin-top:2px;">Active: ${liveSpeedLabel}</div>
+                <div class="mono" style="font-size:10.5px; color:${effMbps <= 0.5 ? "var(--red)" : "var(--muted)"}; margin-top:2px;">Active: ${liveSpeedLabel}</div>
                 <select class="duration-select" style="margin-top:4px;" aria-label="Tethering policy for ${escapeHtml(d.device_name)}" title="Action when a tethered device is detected behind this IP" onchange="updateDeviceQos('${safeId}', 'tether', this.value)">
                   <option value="allow" ${d.tether_policy !== "block" ? "selected" : ""}>Tether: Allow (shared)</option>
                   <option value="block" ${d.tether_policy === "block" ? "selected" : ""}>Tether: Block device</option>
@@ -1630,17 +2085,7 @@
                 <div class="mono" style="font-size:11px;">${used.toFixed(1)} / ${quota} MB (${pct}%)</div>
                 <div class="mini-bar"><div class="mini-bar-fill ${overQuota ? "over" : ""}" style="width:${pct}%;"></div></div>
               </td>
-              <td>
-                <div class="action-group">
-                  ${
-                    d.status !== "approved"
-                      ? `<button type="button" class="btn btn-approve" onclick="setDeviceStatus('${safeId}', 'approved')">Approve</button>`
-                      : `<button type="button" class="btn btn-reject" onclick="setDeviceStatus('${safeId}', 'blocked')">Block</button>`
-                  }
-                  <button type="button" class="btn btn-outline" onclick="resetDeviceQuota('${safeId}')" title="Reset data counter to 0 MB">Reset MB</button>
-                  <button type="button" class="btn btn-outline btn-icon" aria-label="Delete ${escapeHtml(d.device_name)}" title="Delete registered device" onclick="deleteDevice('${safeId}')">&times;</button>
-                </div>
-              </td>
+              <td>${actionControls}</td>
             </tr>
           `;
         })
@@ -1655,6 +2100,7 @@
         targetDev.status = status;
         lastDevicesSnapshot = "";
         renderDevicesTable(true);
+        updateAdminTabTitle();
         updateVisualAnalytics();
       }
       const { error } = await supabaseClient
@@ -1666,55 +2112,117 @@
         showAdminNotice(`Failed to update device status: ${error.message}`, "error");
         lastDevicesSnapshot = "";
         renderDevicesTable(true);
+        updateAdminTabTitle();
         updateVisualAnalytics();
         return;
       }
-      loadDevices();
+      showAdminToast(`${targetDev?.device_name || "Device"} set to ${status}`);
+      await loadDevices(true, true);
     }
 
     async function updateDeviceQos(id, field, rawVal) {
       if (!supabaseClient) return;
-      lastDevicesSnapshot = "";
+      const targetDev = currentDevices.find((d) => String(d.id) === String(id));
+      const prevSpeed = targetDev ? targetDev.speed_limit_mbps : null;
+      const prevQuota = targetDev ? targetDev.quota_mb : null;
+      const prevThrottled = targetDev ? targetDev.is_throttled : null;
+      const prevTether = targetDev ? targetDev.tether_policy : null;
+
       const val = parseFloat(rawVal);
       const patch = { updated_at: new Date().toISOString() };
       if (field === "speed") patch.speed_limit_mbps = val;
       if (field === "tether") patch.tether_policy = rawVal;
       if (field === "quota") {
         patch.quota_mb = val;
-        patch.is_throttled = false;
+        patch.is_throttled = Number(targetDev?.used_mb || 0) >= val;
       }
+
+      if (targetDev) {
+        if (field === "speed") targetDev.speed_limit_mbps = val;
+        if (field === "tether") targetDev.tether_policy = rawVal;
+        if (field === "quota") {
+          targetDev.quota_mb = val;
+          targetDev.is_throttled = patch.is_throttled;
+        }
+        lastDevicesSnapshot = "";
+        renderDevicesTable(true);
+        updateVisualAnalytics();
+      }
+
       const { error } = await supabaseClient.from("registered_devices").update(patch).eq("id", id);
       if (error) {
+        if (targetDev) {
+          targetDev.speed_limit_mbps = prevSpeed;
+          targetDev.quota_mb = prevQuota;
+          targetDev.is_throttled = prevThrottled;
+          targetDev.tether_policy = prevTether;
+          lastDevicesSnapshot = "";
+          renderDevicesTable(true);
+          updateVisualAnalytics();
+        }
         showAdminNotice(`Failed to update QoS policy: ${error.message}`, "error");
+        return;
       }
-      await loadDevices();
+      showAdminToast("Device QoS updated");
+      await loadDevices(true, true);
       updateVisualAnalytics();
     }
 
     async function resetDeviceQuota(id) {
       if (!supabaseClient) return;
-      lastDevicesSnapshot = "";
+      const targetDev = currentDevices.find((d) => String(d.id) === String(id));
+      const prevUsed = targetDev ? targetDev.used_mb : null;
+      const prevThrottled = targetDev ? targetDev.is_throttled : null;
+      if (targetDev) {
+        targetDev.used_mb = 0;
+        targetDev.is_throttled = false;
+        lastDevicesSnapshot = "";
+        renderDevicesTable(true);
+        updateVisualAnalytics();
+      }
       const { error } = await supabaseClient
         .from("registered_devices")
         .update({ used_mb: 0, is_throttled: false, updated_at: new Date().toISOString() })
         .eq("id", id);
       if (error) {
+        if (targetDev) {
+          targetDev.used_mb = prevUsed;
+          targetDev.is_throttled = prevThrottled;
+          lastDevicesSnapshot = "";
+          renderDevicesTable(true);
+          updateVisualAnalytics();
+        }
         showAdminNotice(`Failed to reset quota counter: ${error.message}`, "error");
         return;
       }
-      await loadDevices();
+      showAdminToast("Device MB counter reset to 0");
+      await loadDevices(true, true);
       updateVisualAnalytics();
     }
 
-    async function deleteDevice(id) {
-      if (!supabaseClient || !confirm("Remove this registered device?")) return;
+    async function confirmDeleteDevice(id) {
+      pendingDeleteDeviceId = null;
+      if (!supabaseClient) return;
+      const prevDevices = [...currentDevices];
+      currentDevices = currentDevices.filter((d) => String(d.id) !== String(id));
       lastDevicesSnapshot = "";
+      renderDevicesTable(true);
+      updateAdminTabTitle();
+      updateVisualAnalytics();
+
       const { error } = await supabaseClient.from("registered_devices").delete().eq("id", id);
       if (error) {
+        currentDevices = prevDevices;
+        lastDevicesSnapshot = "";
         showAdminNotice(`Failed to delete device: ${error.message}`, "error");
+        renderDevicesTable(true);
+        updateAdminTabTitle();
+        updateVisualAnalytics();
         return;
       }
-      await loadDevices();
+      showAdminToast("Device removed from registry");
+      await loadDevices(true, true);
+      updateAdminTabTitle();
       updateVisualAnalytics();
     }
 
@@ -1726,7 +2234,7 @@
           device: d.device_name,
           mac_address: d.mac_address,
           ip: d.last_ip || null,
-          max_speed_mbps: d.is_throttled ? 0.5 : d.speed_limit_mbps,
+          max_speed_mbps: getEffectiveDeviceMbps(d),
           daily_quota_mb: d.quota_mb,
           used_mb: d.used_mb
         }));
@@ -1737,14 +2245,19 @@
       a.download = "studyshield-router-acl.json";
       a.click();
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
-      showAdminNotice(`Exported ${acl.length} approved device${acl.length === 1 ? "" : "s"} to studyshield-router-acl.json.`, "success", 4000);
+      showAdminToast(`Exported ${acl.length} approved device(s) to ACL JSON`);
     }
 
     // =========================================================================
-    // 8. PANEL 3: ACTIVE DNS CATEGORY RULES
+    // 8. PANEL 3: ACTIVE DNS CATEGORY RULES & LIVE DOMAIN EDITOR
     // =========================================================================
     function renderRulesTable(force = false) {
       const tbody = document.getElementById("rulesTableBody");
+      const activeEl = document.activeElement;
+      if (!force && activeEl && activeEl.tagName === "INPUT" && tbody.contains(activeEl)) {
+        return;
+      }
+
       const activeExceptions = getActiveApprovedTicketDomains();
       const sorted = sortRulesCanonical(localRules);
       const snap = JSON.stringify({
@@ -1758,33 +2271,183 @@
 
       tbody.innerHTML = sorted
         .map((r) => {
+          const safeKey = escapeHtml(r.rule_key);
+          const isLocked = r.rule_key === "phishing";
           const domains = sanitizeDomainList(r.domains);
           const tempAllowed = domains.filter((d) => activeExceptions.has(d));
           const badge = r.is_blocked
             ? `<span class="tag tag-blocked">ENFORCED (BLOCKED)</span>`
             : `<span class="tag tag-allowed">SUSPENDED (OPEN)</span>`;
+
+          const chipsHtml = domains.length
+            ? `<div class="domain-chip-list">
+                 ${domains
+                   .map((d) => {
+                     const safeD = escapeHtml(d);
+                     return isLocked
+                       ? `<span class="domain-chip">${safeD}</span>`
+                       : `<span class="domain-chip">${safeD}<button type="button" class="domain-chip-del" data-remove-rule="${safeKey}" data-remove-domain="${safeD}" aria-label="Remove ${safeD} from ${escapeHtml(r.label)}">&times;</button></span>`;
+                   })
+                   .join("")}
+               </div>`
+            : `<div class="mono" style="color:var(--muted); margin-bottom:6px;">(no domains configured)</div>`;
+
+          const addFormHtml = isLocked
+            ? ""
+            : `<form class="domain-add-form" data-rule-key="${safeKey}">
+                 <input type="text" id="ruleAddInput-${safeKey}" placeholder="Add domain (e.g. twitch.tv)" aria-label="Add domain to ${escapeHtml(r.label)}" />
+                 <button type="submit" class="btn btn-outline">Add</button>
+               </form>`;
+
           const noteHtml =
             r.is_blocked && tempAllowed.length
               ? `<div class="rule-note">Temp student exception active: ${escapeHtml(tempAllowed.join(", "))}</div>`
               : "";
 
+          const actionBtnHtml = isLocked
+            ? `<button type="button" class="btn btn-outline" disabled>Locked Security Feed</button>`
+            : `<button type="button" class="btn btn-outline" data-toggle-rule="${safeKey}">${r.is_blocked ? "Suspend Rule" : "Enforce Block"}</button>`;
+
           return `
             <tr>
               <td><strong>${escapeHtml(r.label)}</strong></td>
-              <td class="mono">${escapeHtml(domains.join(", ") || "(none)")}${noteHtml}</td>
+              <td>${chipsHtml}${addFormHtml}${noteHtml}</td>
               <td>${badge}</td>
-              <td>
-                <button type="button" class="btn btn-outline" onclick="togglePolicyRule('${escapeHtml(r.rule_key)}')">
-                  ${r.is_blocked ? "Suspend Rule" : "Enforce Block"}
-                </button>
-              </td>
+              <td>${actionBtnHtml}</td>
             </tr>
           `;
         })
         .join("");
     }
 
+    async function addDomainToRule(event, ruleKey) {
+      event.preventDefault();
+      if (ruleKey === "phishing") return;
+      const inputEl = document.getElementById(`ruleAddInput-${ruleKey}`);
+      if (!inputEl) return;
+      const cleaned = cleanDomain(inputEl.value);
+      if (!isValidPolicyDomain(cleaned)) {
+        showAdminNotice("Enter a valid domain name (e.g. twitch.tv or netflix.com).", "error");
+        inputEl.focus();
+        return;
+      }
+      if (isSafetyProtectedDomain(cleaned)) {
+        showAdminNotice(`Safety guard: ${cleaned} is a protected campus/infrastructure domain and cannot be blocked.`, "error");
+        inputEl.focus();
+        return;
+      }
+      const dupRule = localRules.find((r) => sanitizeDomainList(r.domains).includes(cleaned));
+      if (dupRule) {
+        showAdminNotice(`${cleaned} is already managed in ${dupRule.label}.`, "warn");
+        inputEl.value = "";
+        return;
+      }
+      const rule = localRules.find((r) => r.rule_key === ruleKey);
+      if (!rule) return;
+      const currentDomains = sanitizeDomainList(rule.domains);
+
+      const prevDomains = [...currentDomains];
+      const nextDomains = [...currentDomains, cleaned];
+      rule.domains = nextDomains;
+      inputEl.value = "";
+      renderRulesTable(true);
+      updateVisualAnalytics();
+
+      const statusEl = document.getElementById("apiSyncStatus");
+      statusEl.textContent = `Adding ${cleaned} to ${ruleKey}...`;
+
+      const dbPromise = supabaseClient
+        ? supabaseClient
+            .from("policy_rules")
+            .upsert(
+              {
+                rule_key: rule.rule_key,
+                label: rule.label,
+                domains: nextDomains,
+                is_blocked: Boolean(rule.is_blocked),
+                updated_at: new Date().toISOString()
+              },
+              { onConflict: "rule_key" }
+            )
+        : Promise.resolve({ error: null });
+      const ndPromise = rule.is_blocked ? callNextDnsBridge("block", [cleaned]) : Promise.resolve({ ok: true });
+
+      const [dbRes, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+      if (dbRes && dbRes.error) {
+        rule.domains = prevDomains;
+        renderRulesTable(true);
+        updateVisualAnalytics();
+        showAdminNotice(`Failed to save ${cleaned}: ${dbRes.error.message}`, "error");
+        return;
+      }
+      if (rule.is_blocked && (!bridgeRes || !bridgeRes.ok)) {
+        const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+        statusEl.textContent = `Saved ${cleaned} locally (NextDNS warning: ${errMsg})`;
+        showAdminNotice(`Added ${cleaned} in Supabase, but NextDNS bridge returned: ${errMsg}`, "warn");
+      } else {
+        statusEl.textContent = `Added ${cleaned} & synced policy`;
+        showAdminToast(`Blocked ${cleaned} in ${ruleKey}`);
+      }
+    }
+
+    async function removeDomainFromRule(ruleKey, domain) {
+      if (ruleKey === "phishing") return;
+      const cleaned = cleanDomain(domain);
+      const rule = localRules.find((r) => r.rule_key === ruleKey);
+      if (!rule || !cleaned) return;
+
+      const prevDomains = sanitizeDomainList(rule.domains);
+      const nextDomains = prevDomains.filter((d) => d !== cleaned);
+      rule.domains = nextDomains;
+      renderRulesTable(true);
+      updateVisualAnalytics();
+
+      const stillBlockedElsewhere = localRules.some(
+        (r) => r.rule_key !== ruleKey && r.is_blocked && sanitizeDomainList(r.domains).includes(cleaned)
+      );
+
+      const statusEl = document.getElementById("apiSyncStatus");
+      statusEl.textContent = `Removing ${cleaned} from ${ruleKey}...`;
+
+      const dbPromise = supabaseClient
+        ? supabaseClient
+            .from("policy_rules")
+            .upsert(
+              {
+                rule_key: rule.rule_key,
+                label: rule.label,
+                domains: nextDomains,
+                is_blocked: Boolean(rule.is_blocked),
+                updated_at: new Date().toISOString()
+              },
+              { onConflict: "rule_key" }
+            )
+        : Promise.resolve({ error: null });
+      const ndPromise = !stillBlockedElsewhere ? callNextDnsBridge("allow", [cleaned]) : Promise.resolve({ ok: true });
+
+      const [dbRes, bridgeRes] = await Promise.all([dbPromise, ndPromise]);
+      if (dbRes && dbRes.error) {
+        rule.domains = prevDomains;
+        renderRulesTable(true);
+        updateVisualAnalytics();
+        showAdminNotice(`Failed to remove ${cleaned}: ${dbRes.error.message}`, "error");
+        return;
+      }
+      if (!stillBlockedElsewhere && (!bridgeRes || !bridgeRes.ok)) {
+        const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
+        statusEl.textContent = `Removed ${cleaned} locally (NextDNS warning: ${errMsg})`;
+        showAdminNotice(`Removed ${cleaned} from Supabase, but NextDNS returned: ${errMsg}`, "warn");
+      } else {
+        statusEl.textContent = `Removed ${cleaned} from ${ruleKey}`;
+        showAdminToast(`Removed ${cleaned} from ${ruleKey}`);
+      }
+    }
+
     async function togglePolicyRule(ruleKey) {
+      if (ruleKey === "phishing") {
+        showAdminNotice("Rule #001 (Phishing & Malware Threat Feed) stays permanently locked.", "warn");
+        return;
+      }
       const rule = localRules.find((r) => r.rule_key === ruleKey);
       if (!rule) return;
       rule.is_blocked = !rule.is_blocked;
@@ -1792,14 +2455,22 @@
       const validDomains = sanitizeDomainList(rule.domains);
       const statusEl = document.getElementById("apiSyncStatus");
       statusEl.textContent = `Applying ${action} for ${rule.rule_key}...`;
-      renderRulesTable();
+      renderRulesTable(true);
       updateVisualAnalytics();
 
       const dbPromise = supabaseClient
         ? supabaseClient
             .from("policy_rules")
-            .update({ is_blocked: rule.is_blocked, domains: validDomains, updated_at: new Date().toISOString() })
-            .eq("rule_key", ruleKey)
+            .upsert(
+              {
+                rule_key: rule.rule_key,
+                label: rule.label,
+                domains: validDomains,
+                is_blocked: Boolean(rule.is_blocked),
+                updated_at: new Date().toISOString()
+              },
+              { onConflict: "rule_key" }
+            )
         : Promise.resolve({ error: null });
       const ndPromise = callNextDnsBridge(action, validDomains);
 
@@ -1808,12 +2479,13 @@
         rule.is_blocked = !rule.is_blocked;
         statusEl.textContent = `Supabase rule update error: ${dbRes.error.message}`;
         showAdminNotice(`Failed to save rule change: ${dbRes.error.message}`, "error");
-        renderRulesTable();
+        renderRulesTable(true);
         updateVisualAnalytics();
         return;
       }
       if (bridgeRes && bridgeRes.ok) {
         statusEl.textContent = `Policy ${action} active & NextDNS synced for ${rule.rule_key}`;
+        showAdminToast(`${rule.rule_key} ${rule.is_blocked ? "enforced" : "suspended"}`);
       } else {
         const errMsg = (bridgeRes && bridgeRes.error) || "Unknown NextDNS error";
         statusEl.textContent = `Gateway ${action} active (NextDNS warning: ${errMsg})`;
@@ -1826,10 +2498,7 @@
     // =========================================================================
     function isDomainBlockedByRules(domain) {
       const d = cleanDomain(domain);
-      for (const r of localRules) {
-        if (sanitizeDomainList(r.domains).includes(d)) return Boolean(r.is_blocked);
-      }
-      return false;
+      return localRules.some((r) => Boolean(r.is_blocked) && sanitizeDomainList(r.domains).includes(d));
     }
 
     function isDomainSuspendedByRule(domain) {
@@ -1965,6 +2634,30 @@
     // =========================================================================
     // 10. INITIALIZATION
     // =========================================================================
+    document.getElementById("rulesTableBody").addEventListener("click", (ev) => {
+      const delBtn = ev.target.closest("[data-remove-rule]");
+      if (delBtn) {
+        removeDomainFromRule(delBtn.getAttribute("data-remove-rule"), delBtn.getAttribute("data-remove-domain"));
+        return;
+      }
+      const toggleBtn = ev.target.closest("[data-toggle-rule]");
+      if (toggleBtn) {
+        togglePolicyRule(toggleBtn.getAttribute("data-toggle-rule"));
+      }
+    });
+
+    document.getElementById("rulesTableBody").addEventListener("submit", (ev) => {
+      const form = ev.target.closest(".domain-add-form");
+      if (!form) return;
+      addDomainToRule(ev, form.getAttribute("data-rule-key"));
+    });
+
+    updateAdminThemeButtonLabel();
+    updateAdminStudyWindowBadge();
+    setInterval(updateAdminStudyWindowBadge, 1000);
+    window.addEventListener("load", () => {
+      if (adminUnlocked && !analyticsCollapsed) updateVisualAnalytics(true);
+    });
     initSupabase();
     restoreSession();
   </script>
