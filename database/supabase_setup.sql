@@ -1,6 +1,9 @@
--- Run this in Supabase Project -> SQL Editor -> New Query
+-- StudyShield NAC - Complete Supabase Schema, RPC Functions & RLS Policies
+-- Run in: Supabase Dashboard -> SQL Editor -> New Query (safe & idempotent to re-run)
 
--- 1. Table storing real-time student unblock requests with timed permissions
+-- =============================================================================
+-- 1. STUDENT CONTENT UNBLOCK REQUESTS (TIMED EXCEPTIONS)
+-- =============================================================================
 create table if not exists unblock_requests (
   id uuid default gen_random_uuid() primary key,
   ticket_code text not null,
@@ -19,7 +22,14 @@ create table if not exists unblock_requests (
 alter table unblock_requests add column if not exists duration_minutes integer;
 alter table unblock_requests add column if not exists expires_at timestamptz;
 
--- 2. Table storing active network moderation rules
+create index if not exists idx_unblock_requests_ticket_code
+  on unblock_requests (ticket_code);
+create index if not exists idx_unblock_requests_status_expires
+  on unblock_requests (status, expires_at);
+
+-- =============================================================================
+-- 2. DNS CATEGORY MODERATION RULES
+-- =============================================================================
 create table if not exists policy_rules (
   rule_key text primary key,
   label text not null,
@@ -36,7 +46,9 @@ values
   ('custom_nextdns', 'Dynamic NextDNS Blocklist (Rule #201)', ARRAY['instagram.com'], true)
 on conflict (rule_key) do nothing;
 
--- 3. Table storing MAC address registration & Traffic Engineering (QoS) policies
+-- =============================================================================
+-- 3. REGISTERED DEVICES (MAC NAC & TRAFFIC ENGINEERING / QOS)
+-- =============================================================================
 create table if not exists registered_devices (
   id uuid default gen_random_uuid() primary key,
   student_id text not null,
@@ -48,6 +60,9 @@ create table if not exists registered_devices (
   quota_mb numeric default 3072,
   used_mb numeric default 0,
   is_throttled boolean default false,
+  tether_suspected boolean default false,
+  tether_policy text default 'allow',
+  last_seen timestamptz,
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
@@ -56,6 +71,12 @@ alter table registered_devices add column if not exists tether_suspected boolean
 alter table registered_devices add column if not exists tether_policy text default 'allow';
 alter table registered_devices add column if not exists last_seen timestamptz;
 
+create index if not exists idx_registered_devices_student_id
+  on registered_devices (student_id);
+
+-- =============================================================================
+-- 4. SECURITY DEFINER RPC FUNCTIONS FOR STUDENT PORTAL
+-- =============================================================================
 create or replace function devices_by_nim(p_nim text)
 returns table (
   id uuid,
@@ -71,6 +92,7 @@ returns table (
 )
 language sql
 security definer
+set search_path = public
 as $$
   select
     id,
@@ -96,6 +118,7 @@ returns table (
 )
 language sql
 security definer
+set search_path = public
 as $$
   select
     status,
@@ -106,18 +129,70 @@ as $$
   limit 1;
 $$;
 
--- Enable open read/write for live multi-device testing
+create or replace function count_devices_for_nim(p_nim text)
+returns integer
+language sql
+security definer
+set search_path = public
+as $$
+  select count(*)::integer
+  from registered_devices
+  where student_id = p_nim;
+$$;
+
+grant execute on function devices_by_nim(text) to anon, authenticated;
+grant execute on function device_status(text) to anon, authenticated;
+grant execute on function count_devices_for_nim(text) to anon, authenticated;
+
+-- =============================================================================
+-- 5. ROW LEVEL SECURITY (RLS) POLICIES
+--    - Local gateways use SUPABASE_SERVICE_KEY (bypasses RLS automatically)
+--    - Admin Console signs in via Supabase Auth (authenticated role)
+--    - Student Portal runs unauthenticated (anon role) with least-privilege rules
+-- =============================================================================
 alter table unblock_requests enable row level security;
 drop policy if exists "Public access unblock_requests" on unblock_requests;
-create policy "Public access unblock_requests" on unblock_requests
-  for all using (true) with check (true);
+drop policy if exists "Students can submit pending unblock requests" on unblock_requests;
+drop policy if exists "Students can poll unblock request status" on unblock_requests;
+drop policy if exists "Admins manage unblock_requests" on unblock_requests;
+
+create policy "Students can submit pending unblock requests" on unblock_requests
+  for insert to anon
+  with check (status = 'pending');
+
+create policy "Students can poll unblock request status" on unblock_requests
+  for select to anon
+  using (true);
+
+create policy "Admins manage unblock_requests" on unblock_requests
+  for all to authenticated
+  using (true)
+  with check (true);
 
 alter table policy_rules enable row level security;
 drop policy if exists "Public access policy_rules" on policy_rules;
-create policy "Public access policy_rules" on policy_rules
-  for all using (true) with check (true);
+drop policy if exists "Admins manage policy_rules" on policy_rules;
+
+create policy "Admins manage policy_rules" on policy_rules
+  for all to authenticated
+  using (true)
+  with check (true);
 
 alter table registered_devices enable row level security;
 drop policy if exists "Public access registered_devices" on registered_devices;
-create policy "Public access registered_devices" on registered_devices
-  for all using (true) with check (true);
+drop policy if exists "Students can register up to 2 pending devices" on registered_devices;
+drop policy if exists "Admins manage registered_devices" on registered_devices;
+
+create policy "Students can register up to 2 pending devices" on registered_devices
+  for insert to anon
+  with check (
+    status = 'pending'
+    and speed_limit_mbps = 5
+    and quota_mb = 3072
+    and count_devices_for_nim(student_id) < 2
+  );
+
+create policy "Admins manage registered_devices" on registered_devices
+  for all to authenticated
+  using (true)
+  with check (true);
