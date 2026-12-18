@@ -22,26 +22,42 @@
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
-  <header class="site-header">
-    <div class="header-inner">
-      <div class="brand-cluster">
-        <a href="./index.html" class="brand-mark">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 2.5L4.5 5.6V11.4C4.5 16.3 7.7 20.6 12 22C16.3 20.6 19.5 16.3 19.5 11.4V5.6L12 2.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
-            <path d="M9.2 12.1L11.2 14.1L15 10.1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>StudyShield</span>
-        </a>
-        <span class="header-pill">Network Operations</span>
-      </div>
+  <header class="site-header" id="siteHeader">
+    <div class="header-surface">
+      <div class="header-inner">
+        <div class="brand-cluster">
+          <a href="./index.html" class="brand-mark" aria-label="StudyShield Home">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2.5L4.5 5.6V11.4C4.5 16.3 7.7 20.6 12 22C16.3 20.6 19.5 16.3 19.5 11.4V5.6L12 2.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M9.2 12.1L11.2 14.1L15 10.1" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="brand-name">StudyShield</span>
+          </a>
+          <span class="header-pill">Network Operations</span>
+        </div>
 
-      <div class="header-controls">
-        <nav class="mode-nav" aria-label="Workspace navigation">
-          <a href="./index.html" class="mode-btn">Student Portal</a>
-          <a href="./admin.html" class="mode-btn" aria-current="page">Admin Console</a>
-        </nav>
-        <button type="button" id="adminThemeToggleBtn" class="tactile-btn tactile-btn--sm" onclick="toggleAdminTheme()" aria-label="Switch color theme">Theme: Porcelain</button>
-        <button type="button" id="signOutBtn" class="tactile-btn tactile-btn--sm hidden" onclick="signOutAdmin()">Sign Out</button>
+        <div class="header-controls">
+          <nav class="mode-nav" aria-label="Workspace navigation">
+            <a href="./index.html" class="mode-btn">Student<span class="mode-btn-sub"> Portal</span></a>
+            <a href="./admin.html" class="mode-btn" aria-current="page">Admin<span class="mode-btn-sub"> Console</span></a>
+          </nav>
+          <button type="button" id="adminThemeToggleBtn" class="tactile-btn tactile-btn--sm header-icon-btn" onclick="toggleAdminTheme()" aria-label="Switch color theme (Porcelain Light)">
+            <svg class="theme-icon theme-icon--sun" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2"/>
+              <path d="M12 2.5V5M12 19V21.5M4.9 4.9L6.7 6.7M17.3 17.3L19.1 19.1M2.5 12H5M19 12H21.5M4.9 19.1L6.7 17.3M17.3 6.7L19.1 4.9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <svg class="theme-icon theme-icon--moon" width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M20.2 14.8A8.5 8.5 0 0 1 9.2 3.8a8.5 8.5 0 1 0 11 11Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+            <span class="header-btn-label" id="adminThemeToggleLabel">Theme: Porcelain</span>
+          </button>
+          <button type="button" id="signOutBtn" class="tactile-btn tactile-btn--sm header-icon-btn hidden" onclick="signOutAdmin()" aria-label="Sign out of Admin Console">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="header-btn-label">Sign Out</span>
+          </button>
+        </div>
       </div>
     </div>
   </header>
@@ -383,8 +399,11 @@
 
     function updateAdminThemeButtonLabel() {
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const lbl = document.getElementById("adminThemeToggleLabel");
       const btn = document.getElementById("adminThemeToggleBtn");
-      if (btn) btn.textContent = isDark ? "Theme: Obsidian" : "Theme: Porcelain";
+      const text = isDark ? "Theme: Obsidian" : "Theme: Porcelain";
+      if (lbl) lbl.textContent = text;
+      if (btn) btn.setAttribute("aria-label", `Switch color theme (${isDark ? "Obsidian Dark" : "Porcelain Light"})`);
     }
 
     function toggleAdminTheme() {
@@ -2402,6 +2421,46 @@
     });
     initSupabase();
     restoreSession();
+
+    (function initModularHeader() {
+      const hdr = document.getElementById("siteHeader");
+      if (!hdr) return;
+      const ENTER_Y = 56;
+      const EXIT_Y = 18;
+      let isCompact = false;
+      let rafPending = false;
+
+      function applyScrollState() {
+        rafPending = false;
+        const y = window.scrollY || window.pageYOffset || 0;
+        if (!isCompact && y > ENTER_Y) {
+          isCompact = true;
+          hdr.style.height = hdr.offsetHeight + "px";
+          hdr.setAttribute("data-scrolled", "true");
+        } else if (isCompact && y < EXIT_Y) {
+          isCompact = false;
+          hdr.removeAttribute("data-scrolled");
+          hdr.style.height = "";
+        }
+      }
+
+      function scheduleScrollUpdate() {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(applyScrollState);
+      }
+
+      window.addEventListener("scroll", scheduleScrollUpdate, { passive: true });
+      window.addEventListener("resize", () => {
+        if (isCompact) {
+          isCompact = false;
+          hdr.removeAttribute("data-scrolled");
+          hdr.style.height = "";
+        }
+        scheduleScrollUpdate();
+      }, { passive: true });
+      applyScrollState();
+    })();
   </script>
 </body>
 </html>
