@@ -121,6 +121,17 @@
           <a href="#panel3" class="jump-pill" data-jump-target="panel3"><span>DNS Rules</span></a>
           <a href="#panel0" class="jump-pill" data-jump-target="panel0"><span>Analytics</span></a>
           <a href="#panel4" class="jump-pill" data-jump-target="panel4"><span>10-URL Audit</span></a>
+          <button type="button" id="adminNotifBtn" class="jump-pill admin-notif-btn" data-notif-state="prompt" onclick="toggleAdminNotifications()" aria-pressed="false" aria-label="Enable browser notifications for new student requests">
+            <svg class="notif-icon notif-icon--on" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <svg class="notif-icon notif-icon--off" width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M13.73 21a2 2 0 0 1-3.46 0M18.63 13A17.89 17.89 0 0 1 18 8M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14M18 8a6 6 0 0 0-9.33-5M1 1l22 22" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="notif-dot" aria-hidden="true"></span>
+            <span id="adminNotifLabel">Enable Alerts</span>
+          </button>
         </nav>
 
         <!-- COMPACT LIVE KPI STRIP (ALWAYS ABOVE FOLD) -->
@@ -391,6 +402,19 @@
     let toastSticky = false;
     let adminSectionObserver = null;
     let scrollTopHandlerBound = false;
+    let adminRealtimeChannel = null;
+    let adminAudioCtx = null;
+    let unreadAlertFlash = false;
+    let adminNotifPref = "on";
+    try {
+      const savedNotif = localStorage.getItem("studyshield_admin_notifs");
+      if (savedNotif === "off" || savedNotif === "on") adminNotifPref = savedNotif;
+    } catch {}
+    const NOTIF_ICON_DATA_URI =
+      "data:image/svg+xml," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#1D4ED8"/><path d="M32 10L14 17.5v13.8C14 43 21.8 53.2 32 56.5 42.2 53.2 50 43 50 31.3V17.5L32 10Z" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round"/><path d="M24.5 32.5L29.8 37.8L40 27.2" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      );
 
     const processingIds = new Set();
     const deletingIds = new Set();
@@ -543,17 +567,261 @@
       }
     }
 
+    function updateAdminFavicon(pendingTotal) {
+      let link = document.querySelector('link[rel="icon"]');
+      if (!link) {
+        link = document.createElement("link");
+        link.rel = "icon";
+        document.head.appendChild(link);
+      }
+      const badgeDot = pendingTotal > 0 ? '<circle cx="52" cy="14" r="10" fill="#DC2626" stroke="#FFFFFF" stroke-width="3"/>' : "";
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">` +
+        `<rect width="64" height="64" rx="14" fill="#1D4ED8"/>` +
+        `<path d="M32 12L16 18.8v12.5C16 41.8 22.9 51 32 54c9.1-3 16-12.2 16-22.7V18.8L32 12Z" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linejoin="round"/>` +
+        `<path d="M25 32.5L30 37.5L39.5 27.5" fill="none" stroke="#FFFFFF" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>` +
+        badgeDot +
+        `</svg>`;
+      link.href = "data:image/svg+xml," + encodeURIComponent(svg);
+    }
+
     function updateAdminTabTitle() {
       if (!adminUnlocked) {
         document.title = "StudyShield NAC - Network Operations Admin Console";
+        updateAdminFavicon(0);
         return;
       }
       const pendingTickets = currentTickets.filter((t) => t.status === "pending").length;
       const pendingDevices = currentDevices.filter((d) => d.status === "pending").length;
       const total = pendingTickets + pendingDevices;
-      document.title = total > 0
-        ? `(${total}) StudyShield NAC Admin`
-        : "StudyShield NAC - Network Operations Admin Console";
+      updateAdminFavicon(total);
+      if (total > 0) {
+        document.title = unreadAlertFlash && document.hidden
+          ? `New Request! (${total}) StudyShield Admin`
+          : `(${total}) StudyShield NAC Admin`;
+      } else {
+        unreadAlertFlash = false;
+        document.title = "StudyShield NAC - Network Operations Admin Console";
+      }
+    }
+
+    function unlockAdminAudio() {
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return null;
+        if (!adminAudioCtx) adminAudioCtx = new AudioCtor();
+        if (adminAudioCtx.state === "suspended") {
+          adminAudioCtx.resume().catch(() => {});
+        }
+        return adminAudioCtx;
+      } catch {
+        return null;
+      }
+    }
+
+    function playAdminAlertChime() {
+      if (adminNotifPref !== "on") return;
+      try {
+        const ctx = unlockAdminAudio();
+        if (!ctx || ctx.state !== "running") return;
+        const now = ctx.currentTime;
+        const notes = [
+          { freq: 880, start: now, dur: 0.14 },
+          { freq: 1174.66, start: now + 0.11, dur: 0.2 }
+        ];
+        for (const n of notes) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(n.freq, n.start);
+          gain.gain.setValueAtTime(0.0001, n.start);
+          gain.gain.linearRampToValueAtTime(0.11, n.start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, n.start + n.dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(n.start);
+          osc.stop(n.start + n.dur + 0.02);
+        }
+      } catch {}
+    }
+
+    function getNotificationSupport() {
+      return typeof window !== "undefined" && "Notification" in window;
+    }
+
+    function updateNotifButtonUi() {
+      const btn = document.getElementById("adminNotifBtn");
+      const lbl = document.getElementById("adminNotifLabel");
+      if (!btn || !lbl) return;
+
+      const supported = getNotificationSupport();
+      const perm = supported ? Notification.permission : "unsupported";
+
+      if (adminNotifPref === "off") {
+        btn.setAttribute("data-notif-state", "off");
+        btn.setAttribute("aria-pressed", "false");
+        btn.setAttribute("aria-label", "Request alerts muted. Click to enable alerts.");
+        lbl.textContent = "Alerts Off";
+        return;
+      }
+
+      if (supported && perm === "granted") {
+        btn.setAttribute("data-notif-state", "on");
+        btn.setAttribute("aria-pressed", "true");
+        btn.setAttribute("aria-label", "Browser and sound alerts active. Click to mute.");
+        lbl.textContent = "Alerts On";
+      } else if (supported && perm === "default") {
+        btn.setAttribute("data-notif-state", "prompt");
+        btn.setAttribute("aria-pressed", "false");
+        btn.setAttribute("aria-label", "Enable browser desktop notifications for new requests");
+        lbl.textContent = "Enable Alerts";
+      } else {
+        btn.setAttribute("data-notif-state", "sound");
+        btn.setAttribute("aria-pressed", "true");
+        btn.setAttribute("aria-label", "Sound and in-page alerts active. Click to mute.");
+        lbl.textContent = "Sound Alerts";
+      }
+    }
+
+    function sendBrowserNotification(title, body, tag, onFocusAction) {
+      if (adminNotifPref !== "on") return false;
+      if (!getNotificationSupport() || Notification.permission !== "granted") return false;
+      try {
+        const n = new Notification(title, {
+          body,
+          icon: NOTIF_ICON_DATA_URI,
+          badge: NOTIF_ICON_DATA_URI,
+          tag,
+          renotify: true
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          if (typeof onFocusAction === "function") onFocusAction();
+          n.close();
+        };
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function toggleAdminNotifications() {
+      unlockAdminAudio();
+      const supported = getNotificationSupport();
+
+      if (supported && Notification.permission === "default") {
+        try {
+          const perm = await Notification.requestPermission();
+          adminNotifPref = "on";
+          try { localStorage.setItem("studyshield_admin_notifs", "on"); } catch {}
+          updateNotifButtonUi();
+          if (perm === "granted") {
+            playAdminAlertChime();
+            sendBrowserNotification(
+              "StudyShield Alerts Enabled",
+              "You will be notified immediately whenever a student submits a site unblock or device request.",
+              "ss-alerts-enabled"
+            );
+            showAdminToast("Browser and sound notifications enabled");
+          } else if (perm === "denied") {
+            showAdminToast("Browser notifications blocked in settings. Sound and in-page alerts remain active.", { durationMs: 5500 });
+          }
+          return;
+        } catch {
+          updateNotifButtonUi();
+          return;
+        }
+      }
+
+      adminNotifPref = adminNotifPref === "on" ? "off" : "on";
+      try { localStorage.setItem("studyshield_admin_notifs", adminNotifPref); } catch {}
+      updateNotifButtonUi();
+      if (adminNotifPref === "on") {
+        playAdminAlertChime();
+        if (supported && Notification.permission === "denied") {
+          showAdminToast("Sound alerts enabled (allow site notifications in browser settings for desktop popups)", { durationMs: 5500 });
+        } else {
+          showAdminToast("Request notifications enabled");
+        }
+      } else {
+        showAdminToast("Request notifications muted");
+      }
+    }
+
+    function jumpToAdminSection(panelId, flushTickets = false) {
+      if (flushTickets) flushDeferredTickets();
+      setActiveJumpPill(panelId);
+      const el = document.getElementById(panelId);
+      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function notifyNewIncomingRequests(newPendingTickets, newPendingDevices) {
+      if (!newPendingTickets.length && !newPendingDevices.length) return;
+      if (document.hidden) unreadAlertFlash = true;
+      playAdminAlertChime();
+
+      if (newPendingTickets.length) {
+        const first = newPendingTickets[0];
+        const dom = cleanDomain(first.domain) || first.domain || "website";
+        const title = newPendingTickets.length === 1
+          ? `New Unblock Request: ${dom}`
+          : `${newPendingTickets.length} New Unblock Requests`;
+        const body = newPendingTickets.length === 1
+          ? `NIM ${first.student_id || "Unknown"} · ${first.reason || "Academic exception"} (${first.ticket_code || "Ticket"})`
+          : `${newPendingTickets.slice(0, 3).map((t) => cleanDomain(t.domain) || t.domain).join(", ")} awaiting approval`;
+
+        sendBrowserNotification(title, body, `ss-ticket-${first.id}`, () => jumpToAdminSection("panel1", true));
+        showAdminToast(title, {
+          durationMs: 8000,
+          actionLabel: "Review",
+          onAction: () => jumpToAdminSection("panel1", true)
+        });
+      }
+
+      if (newPendingDevices.length) {
+        const dev = newPendingDevices[0];
+        const label = dev.device_name || dev.mac_address || "Student device";
+        const title = newPendingDevices.length === 1
+          ? `New Device Request: ${label}`
+          : `${newPendingDevices.length} New Device Requests`;
+        const body = newPendingDevices.length === 1
+          ? `NIM ${dev.student_id || "Unknown"} · MAC ${dev.mac_address || "Pending"}`
+          : `${newPendingDevices.slice(0, 3).map((d) => d.device_name || d.mac_address).join(", ")} awaiting approval`;
+
+        sendBrowserNotification(title, body, `ss-device-${dev.id}`, () => jumpToAdminSection("panel2", false));
+        if (!newPendingTickets.length) {
+          showAdminToast(title, {
+            durationMs: 8000,
+            actionLabel: "Review",
+            onAction: () => jumpToAdminSection("panel2", false)
+          });
+        }
+      }
+    }
+
+    function startAdminRealtimeSubscription() {
+      stopAdminRealtimeSubscription();
+      if (!supabaseClient || typeof supabaseClient.channel !== "function") return;
+      try {
+        adminRealtimeChannel = supabaseClient
+          .channel("studyshield-admin-requests")
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "unblock_requests" }, () => {
+            if (adminUnlocked) loadAllData();
+          })
+          .on("postgres_changes", { event: "INSERT", schema: "public", table: "registered_devices" }, () => {
+            if (adminUnlocked) loadAllData();
+          })
+          .subscribe();
+      } catch {
+        adminRealtimeChannel = null;
+      }
+    }
+
+    function stopAdminRealtimeSubscription() {
+      if (adminRealtimeChannel && supabaseClient && typeof supabaseClient.removeChannel === "function") {
+        try { supabaseClient.removeChannel(adminRealtimeChannel); } catch {}
+      }
+      adminRealtimeChannel = null;
     }
 
     function formatWibTimeOnly() {
@@ -824,9 +1092,11 @@
         requestAnimationFrame(window.__measureAdminHeader);
       }
       syncAnalyticsCollapseUi();
+      updateNotifButtonUi();
       initJumpNavScrollSpy();
       renderRulesTable();
       refreshAllData();
+      startAdminRealtimeSubscription();
       if (!pollTimer) pollTimer = setInterval(() => { if (adminUnlocked) loadAllData(); }, 2000);
       if (!countdownTimer) countdownTimer = setInterval(() => { if (adminUnlocked) tickTimedPermissions(); }, 1000);
       if (opts && opts.moveFocus) {
@@ -838,7 +1108,9 @@
     }
 
     async function signOutAdmin() {
+      stopAdminRealtimeSubscription();
       adminUnlocked = false;
+      unreadAlertFlash = false;
       hasInitialBaseline = false;
       knownTicketIds.clear();
       knownDeviceIds.clear();
@@ -1244,26 +1516,7 @@
           const newPendingDevices = currentDevices.filter((d) => d.status === "pending" && !knownDeviceIds.has(String(d.id)));
           knownTicketIds = new Set(currentTickets.map((t) => String(t.id)));
           knownDeviceIds = new Set(currentDevices.map((d) => String(d.id)));
-          if (newPendingTickets.length) {
-            const first = newPendingTickets[0];
-            showAdminToast(`New unblock request: ${cleanDomain(first.domain) || first.domain}`, {
-              actionLabel: "Review",
-              onAction: () => {
-                flushDeferredTickets();
-                const el = document.getElementById("panel1");
-                if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-              }
-            });
-          } else if (newPendingDevices.length) {
-            const dev = newPendingDevices[0];
-            showAdminToast(`New device registration: ${dev.device_name || dev.mac_address}`, {
-              actionLabel: "Review",
-              onAction: () => {
-                const el = document.getElementById("panel2");
-                if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
-              }
-            });
-          }
+          notifyNewIncomingRequests(newPendingTickets, newPendingDevices);
         }
       }
       renderRulesTable();
@@ -3152,8 +3405,19 @@
       setTimeout(flushPendingListRenders, 80);
     });
 
+    document.addEventListener("pointerdown", () => unlockAdminAudio(), { once: true, passive: true });
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && adminUnlocked) {
+        unreadAlertFlash = false;
+        updateAdminTabTitle();
+        loadAllData();
+      }
+    });
+
     updateAdminThemeButtonLabel();
     updateAdminStudyWindowBadge();
+    updateNotifButtonUi();
+    updateAdminFavicon(0);
     setInterval(updateAdminStudyWindowBadge, 1000);
     window.addEventListener("load", () => {
       if (adminUnlocked && !analyticsCollapsed) updateVisualAnalytics(true);
