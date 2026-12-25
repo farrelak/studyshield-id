@@ -1349,6 +1349,8 @@
     async function callNextDnsBridge(action, domains) {
       const validDomains = sanitizeDomainList(domains);
       if (!validDomains.length) return { ok: true, skipped: true };
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 12000) : null;
       try {
         const sess = supabaseClient ? (await supabaseClient.auth.getSession()).data.session : null;
         const res = await fetch("/.netlify/functions/policy", {
@@ -1357,7 +1359,8 @@
             "Content-Type": "application/json",
             Authorization: "Bearer " + (sess ? sess.access_token : "")
           },
-          body: JSON.stringify({ action, domains: validDomains })
+          body: JSON.stringify({ action, domains: validDomains }),
+          signal: controller ? controller.signal : undefined
         });
         const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
         if (!res.ok) {
@@ -1365,7 +1368,10 @@
         }
         return data;
       } catch (err) {
-        return { ok: false, error: err.message };
+        const msg = err && err.name === "AbortError" ? "NextDNS bridge request timed out" : err.message;
+        return { ok: false, error: msg };
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
 
@@ -1426,23 +1432,23 @@
       const hadApproved = matchingTickets.some((x) => x.status === "approved");
       const snapshotTickets = matchingTickets.map((x) => ({ ...x }));
 
-      idsToDelete.forEach((tid) => { delete selectedDurations[tid]; });
-      currentTickets = currentTickets.filter((x) => !idsToDelete.includes(x.id));
-      const now = Date.now();
-      const stillApprovedSameDomain = currentTickets.some(
-        (x) =>
-          x.status === "approved" &&
-          cleanDomain(x.domain) === cleaned &&
-          (!x.expires_at || new Date(x.expires_at).getTime() > now)
-      );
-      rebuildApprovedDomains(now);
-      lastTicketsSnapshot = "";
-      renderTicketsTable(true);
-      renderRulesTable();
-      updateAdminTabTitle();
-      updateVisualAnalytics();
-
       try {
+        idsToDelete.forEach((tid) => { delete selectedDurations[tid]; });
+        currentTickets = currentTickets.filter((x) => !idsToDelete.includes(x.id));
+        const now = Date.now();
+        const stillApprovedSameDomain = currentTickets.some(
+          (x) =>
+            x.status === "approved" &&
+            cleanDomain(x.domain) === cleaned &&
+            (!x.expires_at || new Date(x.expires_at).getTime() > now)
+        );
+        rebuildApprovedDomains(now);
+        lastTicketsSnapshot = "";
+        renderTicketsTable(true);
+        renderRulesTable();
+        updateAdminTabTitle();
+        updateVisualAnalytics();
+
         const dbPromise = supabaseClient
           ? supabaseClient.from("unblock_requests").delete().in("id", idsToDelete)
           : Promise.resolve({ error: null });
@@ -1556,13 +1562,13 @@
       if (batchBtn) batchBtn.disabled = true;
 
       pending.forEach((t) => processingIds.add(t.id));
-      lastTicketsSnapshot = "";
-      renderTicketsTable(true);
-      statusEl.textContent = `Approving ${pending.length} pending requests...`;
-
       const nowIso = new Date().toISOString();
 
       try {
+        lastTicketsSnapshot = "";
+        renderTicketsTable(true);
+        statusEl.textContent = `Approving ${pending.length} pending requests...`;
+
         const dbUpdates = pending.map(async (t) => {
           const durSelect = document.getElementById(`dur-${t.id}`);
           const parsedDur = durSelect ? parseFloat(durSelect.value) : parseFloat(selectedDurations[t.id] || DEFAULT_TICKET_DURATION);
@@ -1767,6 +1773,20 @@
       selectedDurations[id] = val;
     }
 
+    function buildTicketControlsHtml(t, busy) {
+      const safeId = escapeHtml(t.id);
+      if (t.status !== "pending") {
+        return `<button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="expireAndDeleteTicketById('${safeId}')" ${busy ? "disabled" : ""}>Revoke &amp; Delete</button>`;
+      }
+      const chosenDur = selectedDurations[t.id] || DEFAULT_TICKET_DURATION;
+      const opts = TICKET_DURATION_OPTIONS
+        .map((o) => `<option value="${o.val}" ${chosenDur === o.val ? "selected" : ""}>${o.label}</option>`)
+        .join("");
+      return `<select id="dur-${safeId}" class="field-select" style="width: auto; min-width: 150px; font-variant-numeric: tabular-nums;" aria-label="Grant duration" onchange="recordDurationChoice('${safeId}', this.value)" ${busy ? "disabled" : ""}>${opts}</select>
+             <button type="button" class="tactile-btn tactile-btn--success tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'approved')" ${busy ? "disabled" : ""}>Grant Timed Access</button>
+             <button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'rejected')" ${busy ? "disabled" : ""}>Reject</button>`;
+    }
+
     function buildTicketRowHtml(t, now) {
       const safeId = escapeHtml(t.id);
       const busy = processingIds.has(t.id);
@@ -1782,17 +1802,7 @@
         timerHtml = `<span id="timer-${safeId}" class="status-pill ${cls} mono">${formatRemainingTime(rem)}</span>`;
       }
 
-      const chosenDur = selectedDurations[t.id] || DEFAULT_TICKET_DURATION;
-      const opts = TICKET_DURATION_OPTIONS
-        .map((o) => `<option value="${o.val}" ${chosenDur === o.val ? "selected" : ""}>${o.label}</option>`)
-        .join("");
-
-      const actions =
-        t.status === "pending"
-          ? `<select id="dur-${safeId}" class="field-select" style="width: auto; min-width: 150px; font-variant-numeric: tabular-nums;" aria-label="Grant duration" onchange="recordDurationChoice('${safeId}', this.value)" ${busy ? "disabled" : ""}>${opts}</select>
-             <button type="button" class="tactile-btn tactile-btn--success tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'approved')" ${busy ? "disabled" : ""}>Grant Timed Access</button>
-             <button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="handleTicketDecisionById('${safeId}', 'rejected')" ${busy ? "disabled" : ""}>Reject</button>`
-          : `<button type="button" class="tactile-btn tactile-btn--danger tactile-btn--sm" onclick="expireAndDeleteTicketById('${safeId}')" ${busy ? "disabled" : ""}>Revoke &amp; Delete</button>`;
+      const actions = buildTicketControlsHtml(t, busy);
 
       return `
         <div class="admin-row" data-id="${safeId}" data-status="${escapeHtml(t.status)}" data-busy="${busy ? "1" : "0"}">
@@ -1814,17 +1824,28 @@
     }
 
     function updateTicketRowInPlace(rowEl, t, now) {
-      const busyStr = processingIds.has(t.id) ? "1" : "0";
+      const busy = processingIds.has(t.id);
+      const busyStr = busy ? "1" : "0";
       const safeId = escapeHtml(t.id);
       const statusChanged = rowEl.dataset.status !== String(t.status);
       const busyChanged = rowEl.dataset.busy !== busyStr;
 
       if (statusChanged || busyChanged) {
-        const tmp = document.createElement("div");
-        tmp.innerHTML = buildTicketRowHtml(t, now).trim();
-        const fresh = tmp.firstElementChild;
-        rowEl.replaceWith(fresh);
-        return fresh;
+        rowEl.dataset.status = String(t.status);
+        rowEl.dataset.busy = busyStr;
+        const statusEl = rowEl.querySelector('[data-role="status"]');
+        if (statusEl) {
+          let statusClass = "status-pill--pending";
+          let statusText = "PENDING";
+          if (t.status === "approved") { statusClass = "status-pill--active"; statusText = "ACTIVE ACCESS"; }
+          if (t.status === "rejected") { statusClass = "status-pill--rejected"; statusText = "REJECTED"; }
+          statusEl.className = `status-pill ${statusClass}`;
+          statusEl.textContent = statusText;
+        }
+        const controlsEl = rowEl.querySelector('[data-role="controls"]');
+        if (controlsEl) {
+          controlsEl.innerHTML = buildTicketControlsHtml(t, busy);
+        }
       }
 
       const domainEl = rowEl.querySelector('[data-role="domain"]');
@@ -1921,6 +1942,9 @@
           tmp.innerHTML = buildTicketRowHtml(t, now).trim();
           rowEl = tmp.firstElementChild;
         }
+        if (cursor && cursor.parentNode !== container) {
+          cursor = container.firstElementChild;
+        }
         if (rowEl !== cursor) {
           container.insertBefore(rowEl, cursor);
         } else {
@@ -1955,10 +1979,10 @@
       const ttlMs = decision === "approved" ? validDuration * 60 * 1000 : 15 * 1000;
       const statusEl = document.getElementById("apiSyncStatus");
 
-      lastTicketsSnapshot = "";
-      renderTicketsTable(true);
-
       try {
+        lastTicketsSnapshot = "";
+        renderTicketsTable(true);
+
         statusEl.textContent = decision === "approved"
           ? `Granting ${cleaned} immediately...`
           : `Rejecting ${ticket.ticket_code}...`;
@@ -2443,6 +2467,9 @@
           const tmp = document.createElement("div");
           tmp.innerHTML = buildDeviceRowHtml(d).trim();
           rowEl = tmp.firstElementChild;
+        }
+        if (cursor && cursor.parentNode !== container) {
+          cursor = container.firstElementChild;
         }
         if (rowEl !== cursor) {
           container.insertBefore(rowEl, cursor);
